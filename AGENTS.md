@@ -4,7 +4,7 @@
 
 ## Scope
 
-- Stay inside the January scope in `plan.md`. Replacement replay and an assistant are out. Northrail is not imported. The page does not calculate. Prices are downloaded once and saved with their source and date. The program never calls a price site. Only `scripts/fetch-prices` does, when the user runs it, and CI never runs it.
+- Stay inside the January scope in `plan.md`. Replacement replay and an assistant are out. Northrail is not imported. The page does not calculate. An upload downloads raw closes and distributions for that file's symbols and the chosen fund into the temporary case, with their source and date. Java and Python read those files and never call a price site. CI never downloads prices. `scripts/fetch-prices` remains the hand download for a committed price file.
 - Do not bring back anything the plan withdrew: three separate answers instead of one bridge, a fund path without distributions, the last CSV date as the as-of date, a default fund (QQC or any other), withdrawals counted as deposits, the early Python sketch, or `demo.html`.
 
 ## The contract
