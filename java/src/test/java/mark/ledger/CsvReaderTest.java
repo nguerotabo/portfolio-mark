@@ -73,6 +73,13 @@ final class CsvReaderTest {
   }
 
   @Test
+  void refuseDividendSymbolNamesTheRow() {
+    CsvReader.Error error = error("refuse-dividend-symbol");
+    assertEquals("dividend-symbol", error.code());
+    assertEquals(3, error.fields().get("row"));
+  }
+
+  @Test
   void depositQuantityKeepsTheQuantityText() {
     List<Activity> activities = success("deposit-quantity");
     assertEquals(1, activities.size());

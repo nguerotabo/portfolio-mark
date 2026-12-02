@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "dividend-symbol",
+    "fields": { "row": 3 },
+    "message": "Dividend with no symbol."
+  }
+}

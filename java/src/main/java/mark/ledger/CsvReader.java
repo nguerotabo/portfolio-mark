@@ -22,7 +22,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
   /**
    * Proves deposit-quantity, dividend-quantity, cash-check, same-second, refuse-column,
    * refuse-currency, refuse-account, refuse-type, refuse-withdrawal, refuse-cash,
-   * refuse-cash-below-zero, refuse-as-of.
+   * refuse-cash-below-zero, refuse-as-of, refuse-dividend-symbol.
    */    
   public static CsvReader read(Path activitiesCsv) {
     List<String> lines = readLines(activitiesCsv);
@@ -120,6 +120,13 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
       }
     }
     if (type.equals("Dividend") && subType.equals("-")) {
+      if (symbol == null) {
+        return bad(
+            new Error(
+                "dividend-symbol",
+                fields("row", sourceRow),
+                "Dividend with no symbol at row " + sourceRow + "."));
+      }
       return ok(
           new Dividend(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
           accountId,
