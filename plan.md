@@ -38,8 +38,8 @@ There is one page and no Next button. The page does not calculate. Java writes a
 ## What this version is not
 
 - Not a second Wealthsimple download. The holdings report is not an input.
-- Not a live balance. The number will not match the Wealthsimple app. The page says so.
-- Not a live price feed. Closes and distributions are downloaded once and saved with the source and the date. The program never calls the network. Only `scripts/fetch-prices` does, when you run it.
+- Not a live balance. An upload downloads that run's closes, and the page still says the value will not match the Wealthsimple app, because it values the as-of date you chose.
+- Java, Python, compare, the fixtures, and CI never call the network. They read `prices.csv` and `distributions.csv`. An upload is the exception: the page downloads raw closes and distributions for that file into the temporary case, then Java reads the case. `scripts/fetch-prices` remains the hand download for a committed price file. CI never runs either download.
 - Not a partial history. When the file has deposits and your cash goes below zero, earlier history is missing, and the run refuses.
 - Not Northrail. A Northrail entry is an account, cents, a transfer, and a time. It has no symbol, shares, or price. Do not import its schema, Kotlin services, or ops screens. Integer cents, history that is never edited, and a label on money changes are the parts that carry over.
 - Not replacement replay. Swapping one named stock for another named stock is stretch, after the bridge is green.
@@ -56,7 +56,7 @@ There is one page and no Next button. The page does not calculate. Java writes a
 | Check | Python 3 in `python/verifier/`, with `fractions`, pytest, and Hypothesis. Same fixtures, then generated ledgers. Never serves the page. Never imports Java. |
 | Page | React and TypeScript. Next.js is allowed. No formula in the page. `web/src/money.ts` is the only file that formats cents. |
 | History | The normalized activity list produced from the CSV. |
-| Prices | `prices.csv` and `distributions.csv`, raw closes, downloaded once. The demo's three comparison funds, none with a split inside the history, are committed in `demo/`. The real export's price files stay in `exports/`. |
+| Prices | `prices.csv` and `distributions.csv`, raw closes. Fixtures and `demo/` keep committed files. An upload downloads its own, into the temporary case, with a `SOURCES.md` there. The real export's price files stay in `exports/`. |
 | CI | GitHub Actions. Every push runs the format and lint checks, the tests, compare, and 200 generated ledgers. `actions/labeler` applies `money-path` from the paths in Checks. A pull request that touches those paths also runs a few thousand generated ledgers. `main` is protected: changes land only through pull requests, and from the week of 23 November only with CI green. `./gradlew test` runs from that week; the rest arrives in the week of 4 January. |
 | Format | Spotless with google-java-format for Java. Ruff for Python. ESLint and Prettier for the page. CI fails on unformatted code. |
 
@@ -188,7 +188,7 @@ Commit when the fixture you touched is green. The message names the fixture.
 
 ### Page
 
-The page runs Java and displays the report. The transaction table comes first, from a read-only run without `run.json`. The headline, the bridge, and the picks stay empty until a comparison fund and an as-of date are chosen. Opening a symbol lists its lots on both paths, plus its dividends line. Those lines sum to its impact. A saved report is only a fallback when Java cannot run, and the README says that.
+The page runs Java and displays the report. The transaction table comes first, from a read-only run without `run.json`. The headline, the bridge, and the picks stay empty until a comparison fund and an as-of date are chosen. The page then downloads prices for the symbols in the activities file and for that fund, writes them into the temporary case, and runs Java again. Opening a symbol lists its lots on both paths, plus its dividends line. Those lines sum to its impact. A saved report is only a fallback when Java cannot run, and the README says that. The saved report must say which upload it came from, so an old as-of date is never shown as if it belonged to the file just chosen.
 
 ### Rollback
 
@@ -474,20 +474,19 @@ Stop. No page work this week.
 
 ### 11–17 January — the page
 
-The demo history, then one page that shows Java's report. You decide what the demo shows, and the agent builds it. About 6 hours.
+One page that shows Java's report for any activities CSV, with prices downloaded for that file. The agent builds it. About 6 hours.
 
-1. You list the demo history's events and numbers: a sale, a clear drag, a holding of the comparison fund, a weekend deposit, a dividend, and a fund distribution. The agent types it into `demo/` as a case in the real export's shape, with made-up closes for its stocks and the downloaded closes for its funds. `demo/SOURCES.md` says which are which. Both engines must agree on it.
-2. Upload one activities CSV. The page copies it into a new case folder in the system's temporary directory, never inside the repository, with the price and distribution files from `demo/`. Java reads it without `run.json`, and the transaction table lists every activity in the report.
-3. The fund picker lists the funds that have closes in that price file. Choosing a fund and an as-of date writes `run.json` and runs Java again.
-4. Show the headline, then the bridge, then the pick impacts. The best pick and the largest drag come from the report. A refusal shows the error's message and the fields it names, and nothing else.
-5. Opening a symbol shows its trace. The lines sum to its impact.
-6. Format cents only in `web/src/money.ts`, with a test for zero, a negative amount, and an amount over a million dollars.
-7. Change one number in a fixture, rerun, and confirm the page changed only because the report changed.
-8. Run the gate.
+1. Upload one activities CSV. The page copies it into a new case folder in the system's temporary directory, never inside the repository. It does not copy `demo/prices.csv`. Java reads it without `run.json`, and the transaction table lists every activity in the report.
+2. The person types a comparison fund and an as-of date. There is no default fund and no default date. The page downloads raw closes (`auto_adjust=False`) and cash distributions for every symbol in the activities file and for that fund, from the first activity date through the as-of date, using the same source as `scripts/fetch-prices`. A symbol that already contains a dot is the Yahoo ticker. Otherwise try `SYMBOL.TO`, then the bare symbol, and keep the first that returns rows. Write `prices.csv`, `distributions.csv` when any symbol paid one, and `SOURCES.md` into that temporary case. `SOURCES.md` names each symbol, the ticker used, the source, and the date of the download. A split inside the window refuses and names the symbol. No close is invented. Then the page writes `run.json` and runs Java again.
+3. Show the headline, then the bridge, then the pick impacts. The best pick and the largest drag come from the report. A refusal shows the error's message and the fields it names, and nothing else. A shortfall or a gap that is not a whole number of dollars is still that field, written as text, so the refusal is a report and Java does not crash.
+4. Opening a symbol shows its trace. The lines sum to its impact.
+5. Format cents only in `web/src/money.ts`, with a test for zero, a negative amount, and an amount over a million dollars.
+6. Change one number in a fixture, rerun, and confirm the page changed only because the report changed. The fixture keeps its committed prices. This check does not call Yahoo.
+7. Run the gate.
 
-Done when someone else can upload the demo file, pick a fund, and read the bridge without help, and the gate passed.
+Done when someone else can upload an activities file whose symbols can be priced, type a fund and an as-of date, and read the bridge without help, and the gate passed.
 
-Stop. No second copy of the math in the page. No replacement control and no assistant.
+Stop. No second copy of the math in the page. No replacement control and no assistant. Java and Python still do not call the network. CI does not download prices.
 
 ### 18–24 January — cold run
 
@@ -495,7 +494,7 @@ A cold run, a README, the likely questions, and a 90-second backup. All of it is
 
 1. From a fresh clone of `main`, run compare, open the page, and do the three-minute core path with a timer.
 2. Fix only a break in that path. A new idea goes on a list, not into the code.
-3. Rewrite `README.md` for reviewers, in the words you will say. Open it with a map for the review: the diagram, the five check layers, and links to the decision records and one money-path pull request. How to build the jar and run Java, compare, the generator, and the page. What the bridge means. Prices were downloaded once. The value will not match the live Wealthsimple app. There is no assistant and no replacement control. Keep its link to this file. Each tradeoff links to its decision record. An agent may draft the commands. The rest is yours.
+3. Rewrite `README.md` for reviewers, in the words you will say. Open it with a map for the review: the diagram, the five check layers, and links to the decision records and one money-path pull request. How to build the jar and run Java, compare, the generator, and the page. What the bridge means. An upload downloads that run's closes into its temporary case. The value will not match the live Wealthsimple app. There is no assistant and no replacement control. Keep its link to this file. Each tradeoff links to its decision record. An agent may draft the commands. The rest is yours.
 4. Add the questions a reviewer is likely to ask to `docs/questions.md`, with your answers: why not a percentage return; how this would run for every client; why the same fraction of every lot, which matches how Canada averages the cost of identical shares; why refuse instead of guess; why exact fractions; how you used agents; and what broke.
 5. Record about 90 seconds of the core path.
 6. Say the four tradeoffs out loud once.
