@@ -12,7 +12,8 @@ example:
 
 On a fixture (a case with an expected.json) it checks Java against expected.json, Python against
 expected.json, and Java against Python. On any other case it checks Java against Python. Errors and
-warnings are compared by code and fields, never by wording.
+warnings are compared by code and fields, never by wording. A crash in one case is reported for
+that case, and the remaining cases still run.
 
 Exit status: 0 when every check agrees, 1 when any differs, 2 on a usage problem.
 """
@@ -60,9 +61,17 @@ def run_java(command: list[str], case: Path) -> dict:
 
 
 def check_case(case: Path, java_command: list[str]) -> list[str]:
-    """The first difference of every check on this case. Empty when all agree."""
+    """The first difference of every check on this case. Empty when all agree.
+
+    A Python crash is a problem for this case. The caller still moves on to the next one.
+    """
     problems = []
-    python_report = run_case(str(case))
+    python_report = None
+    try:
+        python_report = run_case(str(case))
+    except Exception as problem:
+        problems.append(f"python: {problem}")
+
     java_report = None
     try:
         java_report = run_java(java_command, case)
@@ -71,15 +80,20 @@ def check_case(case: Path, java_command: list[str]) -> list[str]:
 
     expected_file = case / "expected.json"
     if expected_file.is_file():
-        expected = json.loads(expected_file.read_text(encoding="utf-8"))
-        if java_report is not None:
-            found = check_expected(expected, java_report)
-            if found:
-                problems.append(f"java vs expected.json: {found}")
-        found = check_expected(expected, python_report)
-        if found:
-            problems.append(f"python vs expected.json: {found}")
-    if java_report is not None:
+        try:
+            expected = json.loads(expected_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as problem:
+            problems.append(f"expected.json: {problem}")
+        else:
+            if java_report is not None:
+                found = check_expected(expected, java_report)
+                if found:
+                    problems.append(f"java vs expected.json: {found}")
+            if python_report is not None:
+                found = check_expected(expected, python_report)
+                if found:
+                    problems.append(f"python vs expected.json: {found}")
+    if java_report is not None and python_report is not None:
         found = check_same(java_report, python_report)
         if found:
             problems.append(f"java vs python: {found}")
