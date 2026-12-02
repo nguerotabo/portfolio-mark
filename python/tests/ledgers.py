@@ -223,9 +223,10 @@ def draw_book(
             rows.append(_buy(4, "10:30:00", symbol, shares, buy_price))
             held[symbol] += shares
 
-    dividend_symbol = next(symbol for symbol, shares in held.items() if shares > 0)
-    dividend = Decimal(draw(st.integers(1, 20)))
-    rows.append(_cash_row(5, "12:00:00", "dividend", dividend_symbol, dividend))
+    dividend_symbol = next((symbol for symbol, shares in held.items() if shares > 0), None)
+    if dividend_symbol is not None:
+        dividend = Decimal(draw(st.integers(1, 20)))
+        rows.append(_cash_row(5, "12:00:00", "dividend", dividend_symbol, dividend))
     rows.append(_cash_row(6, "13:00:00", "interest", "", Decimal(draw(st.integers(1, 5)))))
 
     if deposits:
