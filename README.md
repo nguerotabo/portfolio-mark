@@ -38,3 +38,5 @@ The rules live in [spec/ANALYTICS.md](spec/ANALYTICS.md). Scope and workflow liv
 ## This version
 
 One page, on your machine, because it reads brokerage files. A withdrawal, a second account, a second currency, or cash that goes below zero stops the run and names why. There is no database and no assistant.
+
+<!-- Temporary line to check that a README-only edit is not money-path. Close this pull request. -->
