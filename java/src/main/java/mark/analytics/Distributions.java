@@ -7,9 +7,9 @@ import java.util.List;
 import mark.market.Market;
 
 /**
- * The comparison fund's distributions that a fund path is paid. A fund lot holds its shares from its
- * fill date, the date of the close it was bought at, and is paid for an ex-date after that date.
- * Neither side reinvests.
+ * The comparison fund's distributions that a fund path is paid. A fund lot holds its shares from
+ * its fill date, the date of the close it was bought at, and is paid for an ex-date after that
+ * date. Neither side reinvests.
  *
  * <p>Proves dividend-and-distribution and self-holding.
  */

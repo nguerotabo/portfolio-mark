@@ -102,7 +102,8 @@ public final class Picks {
       for (Market.Distribution distribution : owed) {
         Rational amount = Distributions.amount(distribution);
         fundPaid =
-            fundPaid.add(Distributions.heldBefore(fundHeld, distribution.exDate()).multiply(amount));
+            fundPaid.add(
+                Distributions.heldBefore(fundHeld, distribution.exDate()).multiply(amount));
         if (selfHolding) {
           paid = paid.add(Distributions.heldBefore(held, distribution.exDate()).multiply(amount));
         }

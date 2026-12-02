@@ -1,5 +1,6 @@
 plugins {
     java
+    id("com.diffplug.spotless") version "6.25.0"
 }
 
 repositories {
@@ -15,6 +16,13 @@ dependencies {
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(21)
     options.encoding = "UTF-8"
+}
+
+spotless {
+    java {
+        target("src/**/*.java")
+        googleJavaFormat("1.25.2")
+    }
 }
 
 tasks.jar {

@@ -14,7 +14,8 @@ final class CaseReadTest {
 
   @Test
   void aRunFileSuppliesTheAsOfDateAndTheFund() {
-    CaseRead.WithRun read = assertInstanceOf(CaseRead.WithRun.class, CaseRead.read(fixture("deposit-quantity")));
+    CaseRead.WithRun read =
+        assertInstanceOf(CaseRead.WithRun.class, CaseRead.read(fixture("deposit-quantity")));
     assertEquals(LocalDate.parse("2026-06-22"), read.asOf());
     assertEquals("FUND", read.fund());
     assertEquals(1, read.activities().size());
@@ -42,7 +43,8 @@ final class CaseReadTest {
 
   @Test
   void anAsOfDateBeforeTheLastActivityRefuses() {
-    CaseRead.Refused read = assertInstanceOf(CaseRead.Refused.class, CaseRead.read(fixture("refuse-as-of")));
+    CaseRead.Refused read =
+        assertInstanceOf(CaseRead.Refused.class, CaseRead.read(fixture("refuse-as-of")));
     assertEquals("as-of", read.error().code());
     assertEquals("2026-06-01", read.error().fields().get("asOf"));
     assertEquals("2026-06-10", read.error().fields().get("lastActivity"));

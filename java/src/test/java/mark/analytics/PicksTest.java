@@ -37,7 +37,8 @@ final class PicksTest {
     LocalDate asOf = LocalDate.parse("2026-11-13");
     List<Activity> activities =
         List.of(
-            new Buy(2, LocalDate.parse("2026-11-10"), null, "Stock A", "CAD", "10", "100", -100_000),
+            new Buy(
+                2, LocalDate.parse("2026-11-10"), null, "Stock A", "CAD", "10", "100", -100_000),
             new Buy(3, LocalDate.parse("2026-11-11"), null, "Stock B", "CAD", "5", "40", -20_000));
     Market.Book market =
         new Market.Book(

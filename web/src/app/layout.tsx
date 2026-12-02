@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
-
 export const metadata = { title: "Portfolio Mark" };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: import("react").ReactNode;
+}) {
   return (
     <html lang="en">
       <body>{children}</body>

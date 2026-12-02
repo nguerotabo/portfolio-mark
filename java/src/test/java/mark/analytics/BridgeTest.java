@@ -63,8 +63,7 @@ final class BridgeTest {
         new Market.Book(List.of(new Market.Close("FUND", AS_OF, "10")), List.of(), List.of());
 
     Bridge.Refused refused =
-        assertInstanceOf(
-            Bridge.Refused.class, Bridge.calculate(activities, market, "FUND", AS_OF));
+        assertInstanceOf(Bridge.Refused.class, Bridge.calculate(activities, market, "FUND", AS_OF));
 
     assertEquals("missing-close", refused.error().code());
     assertEquals(Map.of("symbol", "FUND", "date", "2026-05-01"), refused.error().fields());

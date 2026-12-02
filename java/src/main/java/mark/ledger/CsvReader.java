@@ -8,9 +8,9 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Comparator;
 import java.util.Map;
 
 public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
@@ -23,7 +23,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
    * Proves deposit-quantity, dividend-quantity, cash-check, same-second, refuse-column,
    * refuse-currency, refuse-account, refuse-type, refuse-withdrawal, refuse-cash,
    * refuse-cash-below-zero, refuse-as-of, refuse-dividend-symbol.
-   */    
+   */
   public static CsvReader read(Path activitiesCsv) {
     List<String> lines = readLines(activitiesCsv);
     if (lines.isEmpty()) {
@@ -51,8 +51,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
         Comparator.comparing((ReadPiece piece) -> piece.activity().date())
             .thenComparing(
                 piece -> piece.activity().time(), Comparator.nullsFirst(Comparator.naturalOrder()))
-            .thenComparingInt(
-                piece -> piece.activity().sourceRow()));
+            .thenComparingInt(piece -> piece.activity().sourceRow()));
     CsvReader ledger = ledger(pieces);
     if (ledger != null) {
       return ledger;
@@ -64,7 +63,8 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     return new Success(List.copyOf(activities));
   }
 
-  private static ReadPiece readRow(Map<String, Integer> columns, List<String> cells, int sourceRow) {
+  private static ReadPiece readRow(
+      Map<String, Integer> columns, List<String> cells, int sourceRow) {
     String type = cell(columns, cells, "activity_type");
     String subType = cell(columns, cells, "activity_sub_type");
     BigDecimal dollars = new BigDecimal(cell(columns, cells, "net_cash_amount"));
@@ -79,7 +79,8 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
 
     if (type.equals("Trade") && subType.equals("BUY")) {
       CsvReader gap =
-          cashGap(dollars, quantity, unitPrice, cell(columns, cells, "commission"), true, sourceRow);
+          cashGap(
+              dollars, quantity, unitPrice, cell(columns, cells, "commission"), true, sourceRow);
       if (gap != null) {
         return bad((Error) gap);
       }
@@ -192,7 +193,11 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
         return new Error(
             "currency",
             fields("currency", piece.currency(), "row", piece.activity().sourceRow()),
-            "Second currency " + piece.currency() + " at row " + piece.activity().sourceRow() + ".");
+            "Second currency "
+                + piece.currency()
+                + " at row "
+                + piece.activity().sourceRow()
+                + ".");
       } else if (!piece.accountId().equals(account)) {
         return new Error(
             "account",

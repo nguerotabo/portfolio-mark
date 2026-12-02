@@ -29,8 +29,7 @@ final class MarketTest {
 
     Market.Found stock =
         assertInstanceOf(
-            Market.Found.class,
-            book.valuation("Stock A", LocalDate.parse("2026-06-01")));
+            Market.Found.class, book.valuation("Stock A", LocalDate.parse("2026-06-01")));
     assertEquals(LocalDate.parse("2026-06-01"), stock.closeDate());
     assertEquals("10", stock.close());
   }
@@ -121,7 +120,8 @@ final class MarketTest {
         """);
     Market.Book book = Market.read(folder);
     Market.Missing missing =
-        assertInstanceOf(Market.Missing.class, book.valuation("FUND", LocalDate.parse("2026-06-09")));
+        assertInstanceOf(
+            Market.Missing.class, book.valuation("FUND", LocalDate.parse("2026-06-09")));
     assertEquals("FUND", missing.symbol());
     assertEquals(LocalDate.parse("2026-06-09"), missing.date());
 

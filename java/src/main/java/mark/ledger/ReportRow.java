@@ -6,7 +6,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One activity in the report shape. Proves deposit-quantity, dividend-quantity, cash-check, and same-second. */
+/**
+ * One activity in the report shape. Proves deposit-quantity, dividend-quantity, cash-check, and
+ * same-second.
+ */
 public record ReportRow(
     String date,
     String time,
