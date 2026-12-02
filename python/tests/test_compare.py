@@ -101,3 +101,30 @@ def test_agreement_prints_ok(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"ok    {case}" in done.stdout
     assert "1 of 1 cases agree" in done.stdout
+
+
+def test_a_folder_of_cases_starts_java_once(tmp_path: Path) -> None:
+    write_interest(tmp_path / "a", "1.00")
+    write_interest(tmp_path / "b", "2.00")
+    counter = tmp_path / "starts.txt"
+    java = stand_in(
+        tmp_path / "java_stub.py",
+        "import sys\n"
+        "from pathlib import Path\n"
+        f"Path({str(counter)!r}).open('a', encoding='utf-8').write('1\\n')\n"
+        "folder = Path(sys.argv[1])\n"
+        "if (folder / 'activities.csv').is_file():\n"
+        "    print('{}')\n"
+        "else:\n"
+        "    children = sorted(\n"
+        "        child for child in folder.iterdir() if (child / 'activities.csv').is_file()\n"
+        "    )\n"
+        "    for _child in children:\n"
+        "        print('{}')\n",
+    )
+
+    done = run_compare(java, tmp_path)
+
+    assert counter.read_text(encoding="utf-8").count("1") == 1
+    assert "a" in done.stdout
+    assert "b" in done.stdout

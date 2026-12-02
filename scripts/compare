@@ -3,10 +3,10 @@
 
     scripts/compare [--java COMMAND] PATH...
 
-PATH is a case folder (it holds activities.csv) or a folder of case folders. COMMAND is how to run
-the Java program on one case folder; it gets the folder as its last argument and must print the
-report as JSON on stdout. Set it once with --java or the MARK_JAVA environment variable, for
-example:
+PATH is a case folder (it holds activities.csv) or a folder of case folders. A folder of cases
+runs Java once: one report per line, in case order. COMMAND is how to run the Java program. It
+gets the folder as its last argument. Set it once with --java or the MARK_JAVA environment
+variable, for example:
 
     MARK_JAVA="java -jar path/to/the.jar" scripts/compare spec/fixtures
 
@@ -26,6 +26,7 @@ import os
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -60,7 +61,37 @@ def run_java(command: list[str], case: Path) -> dict:
         raise RuntimeError(f"java printed invalid JSON: {problem}") from problem
 
 
-def check_case(case: Path, java_command: list[str]) -> list[str]:
+def run_java_batch(command: list[str], cases: list[Path]) -> list[dict] | None:
+    """One JVM for a folder of cases: one JSON report per line, in the same order as `cases`.
+
+    None means this command did not answer that way. The caller runs each case on its own, so one
+    crash is still reported and the rest still run.
+    """
+    if len(cases) < 2:
+        return None
+    with tempfile.TemporaryDirectory(prefix="mark-cases-") as tmp:
+        root = Path(tmp)
+        for index, case in enumerate(cases):
+            (root / f"{index:05d}").symlink_to(case.resolve(), target_is_directory=True)
+        done = subprocess.run(
+            [*command, str(root)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=300,
+        )
+    if done.returncode != 0:
+        return None
+    lines = [line for line in done.stdout.splitlines() if line.strip()]
+    if len(lines) != len(cases):
+        return None
+    try:
+        return [json.loads(line) for line in lines]
+    except json.JSONDecodeError:
+        return None
+
+
+def check_case(case: Path, java_report: dict | None, java_problem: str | None) -> list[str]:
     """The first difference of every check on this case. Empty when all agree.
 
     A Python crash is a problem for this case. The caller still moves on to the next one.
@@ -72,11 +103,8 @@ def check_case(case: Path, java_command: list[str]) -> list[str]:
     except Exception as problem:
         problems.append(f"python: {problem}")
 
-    java_report = None
-    try:
-        java_report = run_java(java_command, case)
-    except (RuntimeError, OSError, subprocess.TimeoutExpired) as problem:
-        problems.append(f"java: {problem}")
+    if java_problem is not None:
+        problems.append(java_problem)
 
     expected_file = case / "expected.json"
     if expected_file.is_file():
@@ -124,9 +152,20 @@ def main() -> int:
             return 2
         cases.extend(found)
 
+    batched = run_java_batch(java_command, cases)
+    java_results: list[tuple[dict | None, str | None]] = []
+    if batched is not None:
+        java_results = [(report, None) for report in batched]
+    else:
+        for case in cases:
+            try:
+                java_results.append((run_java(java_command, case), None))
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as problem:
+                java_results.append((None, f"java: {problem}"))
+
     failed = 0
-    for case in cases:
-        problems = check_case(case, java_command)
+    for case, (java_report, java_problem) in zip(cases, java_results, strict=True):
+        problems = check_case(case, java_report, java_problem)
         if problems:
             failed += 1
             print(f"DIFF  {case}")

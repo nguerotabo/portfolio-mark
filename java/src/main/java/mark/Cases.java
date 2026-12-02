@@ -4,10 +4,15 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import mark.analytics.Bridge;
 import mark.analytics.Picks;
 import mark.ledger.Activity;
@@ -21,7 +26,8 @@ import mark.ledger.ReportRow;
  * the errors of refuse-column, refuse-currency, refuse-account, refuse-type, refuse-withdrawal,
  * refuse-cash, refuse-cash-below-zero, and refuse-as-of. With {@code run.json}, also the paths,
  * steps, headline, and picks of every fixture with {@code run.json}, and refuse-missing-close and
- * refuse-oversell.
+ * refuse-oversell. A folder of those fixtures is one batch: one line per fixture, in name order,
+ * each the same report as running that fixture alone.
  */
 public final class Cases {
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -36,6 +42,34 @@ public final class Cases {
     }
   }
 
+  /**
+   * A folder that itself holds {@code activities.csv} is that one case. Otherwise each child folder
+   * that holds {@code activities.csv} is a case, in name order. Anything else is not a case.
+   */
+  public static List<Path> caseFolders(Path path) throws IOException {
+    if (Files.isRegularFile(path.resolve("activities.csv"))) {
+      return List.of(path);
+    }
+    if (!Files.isDirectory(path)) {
+      return List.of();
+    }
+    try (Stream<Path> children = Files.list(path)) {
+      return children
+          .filter(child -> Files.isRegularFile(child.resolve("activities.csv")))
+          .sorted(Comparator.comparing(child -> child.getFileName().toString()))
+          .toList();
+    }
+  }
+
+  /** One compact JSON report per case. A folder of cases is how one JVM run covers hundreds. */
+  public static List<String> reportLines(Path path) throws IOException {
+    List<String> lines = new ArrayList<>();
+    for (Path folder : caseFolders(path)) {
+      lines.add(reportJson(folder));
+    }
+    return lines;
+  }
+
   private static String write(CaseRead read) throws JsonProcessingException {
     ObjectNode root = JSON.createObjectNode();
     if (read instanceof CaseRead.Refused refused) {
@@ -48,8 +82,7 @@ public final class Cases {
       return JSON.writeValueAsString(root);
     }
     CaseRead.WithRun run = (CaseRead.WithRun) read;
-    Bridge.Result result =
-        Bridge.calculate(run.activities(), run.market(), run.fund(), run.asOf());
+    Bridge.Result result = Bridge.calculate(run.activities(), run.market(), run.fund(), run.asOf());
     if (result instanceof Bridge.Refused refused) {
       root.set("error", errorNode(refused.error()));
       return JSON.writeValueAsString(root);

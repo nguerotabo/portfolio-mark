@@ -65,8 +65,7 @@ final class DistributionsTest {
   @Test
   void aBenchmarkLotSoldBeforeTheExDateIsNotPaid() {
     List<Activity> activities =
-        List.of(
-            buy(2, DAY_ONE), new Sell(3, DAY_ONE, null, "Stock A", "CAD", "10", "10", 10_000));
+        List.of(buy(2, DAY_ONE), new Sell(3, DAY_ONE, null, "Stock A", "CAD", "10", "10", 10_000));
 
     assertEquals(
         bridge(activities, DAILY, List.of(), AS_OF).benchmark(),

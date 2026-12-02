@@ -18,7 +18,8 @@ import mark.market.Market;
  * One case folder. Without {@code run.json} the result is the activities and the warnings, or a
  * reader refusal. With {@code run.json}, {@code asOf} and {@code fund} are available too.
  */
-public sealed interface CaseRead permits CaseRead.Refused, CaseRead.ActivitiesOnly, CaseRead.WithRun {
+public sealed interface CaseRead
+    permits CaseRead.Refused, CaseRead.ActivitiesOnly, CaseRead.WithRun {
 
   record Warning(String code, Map<String, Object> fields, String message) {}
 

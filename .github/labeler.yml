@@ -1,0 +1,11 @@
+money-path:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "spec/**"
+          - "java/src/main/**"
+          - "java/src/test/**"
+          - "python/verifier/**"
+          - "python/tests/**"
+          - "scripts/compare"
+          - "demo/**"
+          - "web/src/money.ts"

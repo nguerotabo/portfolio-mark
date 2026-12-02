@@ -74,7 +74,9 @@ public final class Market {
       return new Found(symbol, tradeDate, candidate.date(), candidate.close());
     }
 
-    /** The close on {@code asOf}, or the latest close in the 7 days before it. Never a later day. */
+    /**
+     * The close on {@code asOf}, or the latest close in the 7 days before it. Never a later day.
+     */
     public Lookup valuation(String symbol, LocalDate asOf) {
       Close chosen = null;
       for (Close close : closes) {
