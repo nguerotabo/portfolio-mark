@@ -152,7 +152,10 @@ def main() -> int:
             return 2
         cases.extend(found)
 
-    batched = run_java_batch(java_command, cases)
+    try:
+        batched = run_java_batch(java_command, cases)
+    except (OSError, subprocess.TimeoutExpired):
+        batched = None
     java_results: list[tuple[dict | None, str | None]] = []
     if batched is not None:
         java_results = [(report, None) for report in batched]
