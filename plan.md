@@ -172,7 +172,7 @@ Nothing merges without a review from someone who did not write it.
 | --- | --- |
 | Buys-only replay, 6 December | `v0.1.0` |
 | Bridge and sales, 13 December | `v0.2.0` |
-| All 23 fixtures and the bare page, 20 December | `v0.3.0` |
+| All 24 fixtures and the bare page, 20 December | `v0.3.0` |
 | Python, 3 January | `v0.4.0` |
 | Generated ledgers and CI, 10 January | `v0.5.0` |
 | The page, 17 January | `v0.6.0` |
@@ -412,15 +412,16 @@ Dividends and distributions, the page path proven end to end, and the real close
 
 1. You write the signatures where your replay takes a dividend and where a fund lot is paid a distribution. The agent fills them in.
 2. A symbol's dividends are cash on its real path and one trace line under that symbol.
-3. Every fund path is paid the fund's distributions, inside each lot's single rounding.
-4. Run `dividend-quantity`, `interest-and-tax`, `dividend-then-buy`, `dividend-and-distribution`, and `self-holding`.
-5. The Java program takes one case folder and writes the report as JSON on stdout.
-6. A bare `web/` page: a Next.js route runs the jar on one fixture with `execFile` and prints the JSON. No styling.
-7. Choose the demo's three comparison funds: Canadian-dollar funds that pay distributions and show no split in the source's split history over the demo's dates.
-8. An agent writes `scripts/fetch-prices`. You run it once for the three funds over the demo's dates, and once for every symbol in the real export's slice, plus the funds you will compare it with, over its dates. Its output stays out of the chat, and the real export's files go in `exports/`. Use raw closes: in `yfinance`, for example, the default `Close` is already adjusted for dividends, so pass `auto_adjust=False`. Write the source and the date into each `SOURCES.md`.
-9. Run the gate.
+3. Every fund path is paid the fund's distributions, inside each lot's single rounding. A fund lot counts from its fill date, the date of the close it was bought at.
+4. A dividend with an empty symbol refuses and names the row. Add `refuse-dividend-symbol`, the 24th fixture and the eleventh refusal.
+5. Run `dividend-quantity`, `interest-and-tax`, `dividend-then-buy`, `dividend-and-distribution`, `self-holding`, and `refuse-dividend-symbol`.
+6. The Java program takes one case folder and writes the report as JSON on stdout.
+7. A bare `web/` page: a Next.js route runs the jar on one fixture with `execFile` and prints the JSON. No styling.
+8. Choose the demo's three comparison funds: Canadian-dollar funds that pay distributions and show no split in the source's split history over the demo's dates.
+9. An agent writes `scripts/fetch-prices`. You run it once for the three funds over the demo's dates, and once for every symbol in the real export's slice, plus the funds you will compare it with, over its dates. Its output stays out of the chat, and the real export's files go in `exports/`. Use raw closes: in `yfinance`, for example, the default `Close` is already adjusted for dividends, so pass `auto_adjust=False`. Write the source and the date into each `SOURCES.md`.
+10. Run the gate.
 
-Done when all 23 fixtures pass with `pending.txt` empty, one browser request returns a report Java produced, the closes and distributions are downloaded, and the gate passed.
+Done when all 24 fixtures pass with `pending.txt` empty, one browser request returns a report Java produced, the closes and distributions are downloaded, and the gate passed.
 
 Stop. No styling, no upload, and no fund picker yet.
 
@@ -447,7 +448,7 @@ Python reproduces every fixture from the spec alone. An agent writes it, in its 
 6. You write a `run.json` for the real export's slice in `exports/`, then run compare on it yourself, outside the chat, with the closes from 14–20 December. Agreement is the check.
 7. Read the verifier until you can say where its structure differs from the Java. Then run the gate.
 
-Done when pytest passes on all 23 fixtures, compare agrees on every one, the real export runs through both engines, and the gate passed.
+Done when pytest passes on all 24 fixtures, compare agrees on every one, the real export runs through both engines, and the gate passed.
 
 Stop. The Python chat never reads the Java code. Do not start the generator yet.
 

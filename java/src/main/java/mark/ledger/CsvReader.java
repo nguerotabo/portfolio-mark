@@ -22,7 +22,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
   /**
    * Proves deposit-quantity, dividend-quantity, cash-check, same-second, refuse-column,
    * refuse-currency, refuse-account, refuse-type, refuse-withdrawal, refuse-cash,
-   * refuse-cash-below-zero, refuse-as-of. The dividend-symbol refusal is proved by a unit test.
+   * refuse-cash-below-zero, refuse-as-of, refuse-dividend-symbol.
    */    
   public static CsvReader read(Path activitiesCsv) {
     List<String> lines = readLines(activitiesCsv);
