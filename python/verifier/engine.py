@@ -1,0 +1,374 @@
+"""The replay: four paths, three steps, the headline, the picks.
+
+Everything is an exact Fraction in dollars until a lot is rounded once, to whole cents, half to
+even. `round()` on a Fraction does exactly that.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from datetime import date
+from fractions import Fraction
+from typing import Any
+
+from .activities import Activity, dollars_json, is_deposit, normalize, sort_key
+from .errors import Refusal
+from .reader import (
+    PriceBook,
+    RawRow,
+    Run,
+    read_activities,
+    read_distributions,
+    read_prices,
+    read_run,
+)
+
+WINDOW = 7  # days: the next close for a trade, the last close for a valuation
+JUMP = Fraction(1, 5)  # 20%
+
+
+def cents(value: Fraction) -> int:
+    """Dollars to whole cents, rounded once, half to even."""
+    return round(value * 100)
+
+
+@dataclass
+class Lot:
+    """Shares bought on one date, and what has happened to them since.
+
+    `start` is the first date the shares count for a distribution: the fill date on a fund lot, the
+    trade date on one of your own lots. `sales` holds each sale's date and the fraction it sold.
+    """
+
+    shares0: Fraction
+    start: date
+    shares: Fraction
+    proceeds: Fraction = Fraction(0)
+    sales: list[tuple[date, Fraction]] = field(default_factory=list)
+
+    def held_before(self, ex_date: date) -> Fraction:
+        """Shares held at the end of the day before `ex_date`."""
+        if self.start >= ex_date:
+            return Fraction(0)
+        held = self.shares0
+        for sale_date, fraction in self.sales:
+            if sale_date < ex_date:
+                held *= 1 - fraction
+        return held
+
+
+class Replay:
+    def __init__(
+        self,
+        run: Run,
+        prices: PriceBook,
+        distributions: dict[date, Fraction],
+        has_deposit: bool,
+    ) -> None:
+        self.run = run
+        self.fund = run.fund
+        self.as_of = run.as_of
+        self.prices = prices
+        self.distributions = sorted(
+            (ex_date, amount) for ex_date, amount in distributions.items() if ex_date <= run.as_of
+        )
+        self.has_deposit = has_deposit
+        self._valuations: dict[str, Fraction] = {}
+
+        self.account_lots: dict[str, list[Lot]] = {}
+        self.bench_lots: dict[str, list[Lot]] = {}
+        self.day_by_day: list[Lot] = []  # fund on your dates
+        self.contributions: list[Fraction] = []
+        self.first_fill: tuple[date, Fraction] | None = None
+        self.dividends: dict[str, int] = {}
+        self.interest_and_tax = 0
+        self.deposited = 0
+        self.spent = 0
+
+    # --- market lookups ---
+
+    def valuation(self, symbol: str) -> Fraction:
+        """The close on the as-of date, or the last close in the 7 days before it."""
+        if symbol not in self._valuations:
+            found = self.prices.last_on_or_before(symbol, self.as_of)
+            if found is None or (self.as_of - found[0]).days > WINDOW:
+                raise Refusal(
+                    "missing-close",
+                    {"symbol": symbol, "date": self.as_of.isoformat()},
+                    f"No close for {symbol} within {WINDOW} days of {self.as_of.isoformat()}.",
+                )
+            self._valuations[symbol] = found[1]
+        return self._valuations[symbol]
+
+    def fill(self, symbol: str, day: date) -> tuple[date, Fraction]:
+        """Where a trade on `day` lands: that day's close or the next within 7 days. When that next
+        close is after the as-of date, the trade lands on the valuation close instead."""
+        found = self.prices.first_on_or_after(symbol, day)
+        if found is None or (found[0] - day).days > WINDOW:
+            raise Refusal(
+                "missing-close",
+                {"symbol": symbol, "date": day.isoformat()},
+                f"No close for {symbol} within {WINDOW} days of {day.isoformat()}.",
+            )
+        if found[0] > self.as_of:
+            return self.as_of, self.valuation(symbol)
+        return found
+
+    # --- the walk ---
+
+    def apply(self, act: Activity) -> None:
+        if act.kind == "buy":
+            self._buy(act)
+        elif act.kind == "sale":
+            self._sale(act)
+        elif act.kind == "deposit":
+            self.deposited += act.cash
+            self._contribute(act.day, Fraction(act.cash, 100))
+        elif act.kind == "dividend":
+            self.dividends[act.symbol] = self.dividends.get(act.symbol, 0) + act.cash
+        else:  # interest and tax land on every path, named symbol or not
+            self.interest_and_tax += act.cash
+
+    def _contribute(self, day: date, amount: Fraction) -> None:
+        fill_date, close = self.fill(self.fund, day)
+        if self.first_fill is None:
+            self.first_fill = (fill_date, close)
+        self.contributions.append(amount)
+        self.day_by_day.append(Lot(amount / close, fill_date, amount / close))
+
+    def _buy(self, act: Activity) -> None:
+        spent = Fraction(-act.cash, 100)
+        fill_date, close = self.fill(self.fund, act.day)
+        self.spent += -act.cash
+        self.account_lots.setdefault(act.symbol, []).append(Lot(act.shares, act.day, act.shares))
+        fund_shares = spent / close
+        self.bench_lots.setdefault(act.symbol, []).append(Lot(fund_shares, fill_date, fund_shares))
+        if not self.has_deposit:
+            # With no deposits, each purchase is a contribution on its own date.
+            self._contribute(act.day, spent)
+
+    def _sale(self, act: Activity) -> None:
+        lots = self.account_lots.get(act.symbol, [])
+        held = sum((lot.shares for lot in lots), Fraction(0))
+        if act.shares > held:
+            raise Refusal(
+                "oversell",
+                {"symbol": act.symbol, "date": act.day.isoformat()},
+                "Oversell identified.",
+            )
+        fraction = act.shares / held if held else Fraction(0)
+        fill_date, close = self.fill(self.fund, act.day)
+        proceeds = Fraction(act.cash, 100)
+        for lot in lots:
+            sold = lot.shares * fraction
+            if act.shares:
+                lot.proceeds += proceeds * sold / act.shares
+            lot.shares -= sold
+            lot.sales.append((act.day, fraction))
+        for lot in self.bench_lots.get(act.symbol, []):
+            sold = lot.shares * fraction
+            lot.proceeds += sold * close
+            lot.shares -= sold
+            lot.sales.append((fill_date, fraction))
+
+    # --- values ---
+
+    def _distribution_cash(self, lot: Lot) -> Fraction:
+        return sum((lot.held_before(ex) * amount for ex, amount in self.distributions), Fraction(0))
+
+    def _fund_lot_value(self, lot: Lot) -> Fraction:
+        value = lot.proceeds + self._distribution_cash(lot)
+        if lot.shares:
+            value += lot.shares * self.valuation(self.fund)
+        return value
+
+    def _account_lot_value(self, symbol: str, lot: Lot) -> Fraction:
+        value = lot.proceeds
+        if lot.shares:
+            value += lot.shares * self.valuation(symbol)
+        if symbol == self.fund:
+            # Your account is not a fund path, but the shares it holds of the fund are paid.
+            value += self._distribution_cash(lot)
+        return value
+
+    def report(self) -> dict[str, Any]:
+        symbols = sorted(set(self.account_lots) | set(self.dividends))
+        picks = []
+        account_total = 0
+        bench_total = 0
+        for symbol in symbols:
+            account_values = [
+                cents(self._account_lot_value(symbol, lot))
+                for lot in self.account_lots.get(symbol, [])
+            ]
+            fund_values = [
+                cents(self._fund_lot_value(lot)) for lot in self.bench_lots.get(symbol, [])
+            ]
+            dividends = self.dividends.get(symbol, 0)
+            account_total += sum(account_values)
+            bench_total += sum(fund_values)
+            picks.append(
+                {
+                    "symbol": symbol,
+                    "impact": sum(account_values) + dividends - sum(fund_values),
+                    "dividends": dividends,
+                    "lots": [
+                        {"account": mine, "fund": fund_path}
+                        for mine, fund_path in zip(account_values, fund_values, strict=True)
+                    ],
+                }
+            )
+
+        day_by_day = sum(cents(self._fund_lot_value(lot)) for lot in self.day_by_day)
+        all_on_day_one = 0
+        if self.first_fill is not None:
+            first_date, first_close = self.first_fill
+            for amount in self.contributions:
+                shares = amount / first_close
+                all_on_day_one += cents(self._fund_lot_value(Lot(shares, first_date, shares)))
+
+        # Cash outside any lot. With deposits, the unspent deposits stay cash on your account and on
+        # the benchmark. Without, every purchase is its own contribution, so that cash nets to zero.
+        unspent = self.deposited - self.spent if self.has_deposit else 0
+        cash_and_tax = self.interest_and_tax
+        total_dividends = sum(self.dividends.values())
+
+        all_on_day_one += cash_and_tax
+        day_by_day += cash_and_tax
+        benchmark = bench_total + unspent + cash_and_tax
+        account = account_total + unspent + cash_and_tax + total_dividends
+
+        when_money_arrived = day_by_day - all_on_day_one
+        cash_and_sales = benchmark - day_by_day
+        stock_selection = account - benchmark
+
+        best = None
+        for pick in picks:
+            if pick["impact"] > 0 and (best is None or pick["impact"] > best["impact"]):
+                best = pick
+        drag = None
+        for pick in picks:
+            if pick["impact"] < 0 and (drag is None or pick["impact"] < drag["impact"]):
+                drag = pick
+
+        return {
+            "asOf": self.run.as_of_text,
+            "fund": self.fund,
+            "paths": {
+                "allOnDayOne": all_on_day_one,
+                "fundOnYourDates": day_by_day,
+                "benchmark": benchmark,
+                "account": account,
+            },
+            "steps": {
+                "whenMoneyArrived": when_money_arrived,
+                "cashAndSales": cash_and_sales,
+                "stockSelection": stock_selection,
+            },
+            "headline": cash_and_sales + stock_selection,
+            "picks": picks,
+            "bestPick": best["symbol"] if best else None,
+            "largestDrag": drag["symbol"] if drag else None,
+        }
+
+
+def price_warnings(prices: PriceBook) -> list[dict[str, Any]]:
+    """A close more than 20% from the same symbol's previous close, when that close is at most 7
+    days earlier."""
+    warnings = []
+    for symbol in sorted(prices.series):
+        series = prices.series[symbol]
+        for index in range(1, len(series.dates)):
+            previous, current = series.closes[index - 1], series.closes[index]
+            days = (series.dates[index] - series.dates[index - 1]).days
+            if days <= WINDOW and previous != 0 and abs(current - previous) / previous > JUMP:
+                day = series.dates[index].isoformat()
+                before = series.dates[index - 1].isoformat()
+                warnings.append(
+                    {
+                        "code": "price-jump",
+                        "fields": {"symbol": symbol, "date": day, "previousDate": before},
+                        "message": f"Close for {symbol} on {day} is more than 20% from {before}.",
+                    }
+                )
+    return warnings
+
+
+def _check_end_of_day(day: date, running: int) -> None:
+    if running < 0:
+        raise Refusal(
+            "cash-below-zero",
+            {"date": day.isoformat(), "shortfall": dollars_json(Fraction(-running, 100))},
+            "Cash is below zero.",
+        )
+
+
+def _walk(case_dir: str) -> dict[str, Any]:
+    raws: list[RawRow] = read_activities(os.path.join(case_dir, "activities.csv"))
+    run = read_run(os.path.join(case_dir, "run.json"))
+    prices = read_prices(os.path.join(case_dir, "prices.csv"))
+
+    ordered = sorted(raws, key=sort_key)
+    has_deposit = any(is_deposit(raw) for raw in ordered)
+    last_activity = sort_key(ordered[-1])[0] if ordered else None
+
+    replay = None
+    if run is not None:
+        by_symbol = read_distributions(os.path.join(case_dir, "distributions.csv"))
+        replay = Replay(run, prices, by_symbol.get(run.fund, {}), has_deposit)
+
+    activities: list[Activity] = []
+    account = currency = None
+    running = 0
+    current_day = None
+    for raw in ordered:
+        day = sort_key(raw)[0]
+        if current_day is not None and day != current_day and has_deposit:
+            _check_end_of_day(current_day, running)
+        current_day = day
+
+        # The first row in sort order sets the account and the currency.
+        row_currency, row_account = raw.fields["currency"], raw.fields["account_id"]
+        if currency is None:
+            currency, account = row_currency, row_account
+        if row_currency != currency:
+            raise Refusal(
+                "currency",
+                {"currency": row_currency, "row": raw.line},
+                "Second currency present.",
+            )
+        if row_account != account:
+            raise Refusal("account", {"row": raw.line}, "Second account present.")
+
+        act = normalize(raw)
+        running += act.cash
+
+        if replay is not None:
+            if act.day > run.as_of:
+                raise Refusal(
+                    "as-of",
+                    {"asOf": run.as_of.isoformat(), "lastActivity": last_activity.isoformat()},
+                    "As of date is before last activity.",
+                )
+            replay.apply(act)
+        activities.append(act)
+    if current_day is not None and has_deposit:
+        _check_end_of_day(current_day, running)
+
+    warnings = price_warnings(prices)
+    rows = [act.to_dict() for act in activities]
+    if replay is None:
+        return {"activities": rows, "warnings": warnings}
+    report = replay.report()
+    report["activities"] = rows
+    report["warnings"] = warnings
+    return report
+
+
+def run_case(case_dir: str) -> dict[str, Any]:
+    """One case folder in, one report out. A refusal returns only the error."""
+    try:
+        return _walk(case_dir)
+    except Refusal as refusal:
+        return {"error": refusal.to_dict()}

@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Run the Java and Python engines on cases and report the first field that differs.
+
+    scripts/compare [--java COMMAND] PATH...
+
+PATH is a case folder (it holds activities.csv) or a folder of case folders. COMMAND is how to run
+the Java program on one case folder; it gets the folder as its last argument and must print the
+report as JSON on stdout. Set it once with --java or the MARK_JAVA environment variable, for
+example:
+
+    MARK_JAVA="java -jar path/to/the.jar" scripts/compare spec/fixtures
+
+On a fixture (a case with an expected.json) it checks Java against expected.json, Python against
+expected.json, and Java against Python. On any other case it checks Java against Python. Errors and
+warnings are compared by code and fields, never by wording.
+
+Exit status: 0 when every check agrees, 1 when any differs, 2 on a usage problem.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "python"))
+
+from verifier import run_case  # noqa: E402
+from verifier.compare import check_expected, check_same  # noqa: E402
+
+
+def find_cases(path: Path) -> list[Path]:
+    if (path / "activities.csv").is_file():
+        return [path]
+    return sorted(
+        child for child in path.iterdir() if child.is_dir() and (child / "activities.csv").is_file()
+    )
+
+
+def run_java(command: list[str], case: Path) -> dict:
+    done = subprocess.run(
+        [*command, str(case.resolve())],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+    )
+    if done.returncode != 0:
+        detail = done.stderr.strip().splitlines()[-1:] or ["no message"]
+        raise RuntimeError(f"java exited {done.returncode}: {detail[0]}")
+    try:
+        return json.loads(done.stdout)
+    except json.JSONDecodeError as problem:
+        raise RuntimeError(f"java printed invalid JSON: {problem}") from problem
+
+
+def check_case(case: Path, java_command: list[str]) -> list[str]:
+    """The first difference of every check on this case. Empty when all agree."""
+    problems = []
+    python_report = run_case(str(case))
+    java_report = None
+    try:
+        java_report = run_java(java_command, case)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as problem:
+        problems.append(f"java: {problem}")
+
+    expected_file = case / "expected.json"
+    if expected_file.is_file():
+        expected = json.loads(expected_file.read_text(encoding="utf-8"))
+        if java_report is not None:
+            found = check_expected(expected, java_report)
+            if found:
+                problems.append(f"java vs expected.json: {found}")
+        found = check_expected(expected, python_report)
+        if found:
+            problems.append(f"python vs expected.json: {found}")
+    if java_report is not None:
+        found = check_same(java_report, python_report)
+        if found:
+            problems.append(f"java vs python: {found}")
+    return problems
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Compare the Java and Python engines.")
+    parser.add_argument("paths", nargs="+", type=Path, help="a case folder, or a folder of cases")
+    parser.add_argument(
+        "--java", default=os.environ.get("MARK_JAVA"), help="command that runs Java"
+    )
+    args = parser.parse_args()
+
+    if not args.java:
+        print("compare: say how to run Java with --java or MARK_JAVA", file=sys.stderr)
+        return 2
+    java_command = shlex.split(args.java)
+
+    cases = []
+    for path in args.paths:
+        if not path.is_dir():
+            print(f"compare: {path} is not a folder", file=sys.stderr)
+            return 2
+        found = find_cases(path)
+        if not found:
+            print(f"compare: no case folders under {path}", file=sys.stderr)
+            return 2
+        cases.extend(found)
+
+    failed = 0
+    for case in cases:
+        problems = check_case(case, java_command)
+        if problems:
+            failed += 1
+            print(f"DIFF  {case}")
+            for problem in problems:
+                print(f"      {problem}")
+        else:
+            print(f"ok    {case}")
+    print(f"{len(cases) - failed} of {len(cases)} cases agree")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
