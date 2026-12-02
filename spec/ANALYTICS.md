@@ -304,3 +304,5 @@ A missing close returns only the error:
   }
 }
 ```
+
+<!-- Temporary line to check the money-path label and the long generated run. Close this pull request. -->
