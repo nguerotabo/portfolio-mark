@@ -62,7 +62,11 @@ public final class Picks {
   /** {@code sourceRow} is the row the refusal was hit on, so the earliest one can win. */
   public record Refused(CsvReader.Error error, int sourceRow) implements Result {}
 
-  /** One purchase, exact until it is rounded once on the as-of date. */
+  /**
+   * One purchase, exact until it is rounded once on the as-of date. Each side keeps the shares it
+   * held from each date, so a distribution can be paid on the shares held the day before its
+   * ex-date. Your side changes on the trade date. The fund side changes on the fund's fill date.
+   */
   private static final class OpenLot {
     private final Rational close;
     private final Rational fundClose;
@@ -70,18 +74,42 @@ public final class Picks {
     private Rational proceeds = Rational.ZERO;
     private Rational fundShares;
     private Rational fundProceeds = Rational.ZERO;
+    private final List<Distributions.Held> held = new ArrayList<>();
+    private final List<Distributions.Held> fundHeld = new ArrayList<>();
 
-    private OpenLot(Rational shares, Rational close, Rational fundShares, Rational fundClose) {
+    private OpenLot(
+        Rational shares,
+        Rational close,
+        LocalDate bought,
+        Rational fundShares,
+        Rational fundClose,
+        LocalDate fundFilled) {
       this.shares = shares;
       this.close = close;
       this.fundShares = fundShares;
       this.fundClose = fundClose;
+      held.add(new Distributions.Held(bought, shares));
+      fundHeld.add(new Distributions.Held(fundFilled, fundShares));
     }
 
-    private Lot toLot() {
+    /**
+     * Rounds the lot once. Every owed distribution is paid inside it on the fund side, and on your
+     * side too when the lot is the comparison fund itself.
+     */
+    private Lot toLot(List<Market.Distribution> owed, boolean selfHolding) {
+      Rational paid = Rational.ZERO;
+      Rational fundPaid = Rational.ZERO;
+      for (Market.Distribution distribution : owed) {
+        Rational amount = Distributions.amount(distribution);
+        fundPaid =
+            fundPaid.add(Distributions.heldBefore(fundHeld, distribution.exDate()).multiply(amount));
+        if (selfHolding) {
+          paid = paid.add(Distributions.heldBefore(held, distribution.exDate()).multiply(amount));
+        }
+      }
       return new Lot(
-          shares.multiply(close).add(proceeds).toCents(),
-          fundShares.multiply(fundClose).add(fundProceeds).toCents());
+          shares.multiply(close).add(proceeds).add(paid).toCents(),
+          fundShares.multiply(fundClose).add(fundProceeds).add(fundPaid).toCents());
     }
   }
 
@@ -92,14 +120,12 @@ public final class Picks {
     Map<String, List<OpenLot>> lotsBySymbol = new TreeMap<>();
     Map<String, Long> dividendsBySymbol = new TreeMap<>();
     List<Market.Distribution> owed = Distributions.owed(market, fund, asOfDate);
-    int paid = 0;
     long deposits = 0;
     long spent = 0;
     long interestAndTax = 0;
     boolean hasDeposits = false;
 
     for (Activity activity : activities) {
-      paid = payDistributions(owed, paid, activity.date(), lotsBySymbol, fund);
       switch (activity) {
         case Buy buy -> {
           Rational dollars = Rational.ofCents(-buy.cash());
@@ -119,9 +145,18 @@ public final class Picks {
           }
 
           Rational fundShares = dollars.divide(close(fundTrade));
+          LocalDate fundFilled =
+              Distributions.fillDate((Market.Found) fundTrade, buy.date(), asOfDate);
           lotsBySymbol
               .computeIfAbsent(buy.symbol(), symbol -> new ArrayList<>())
-              .add(new OpenLot(shares, close(stockClose), fundShares, close(fundClose)));
+              .add(
+                  new OpenLot(
+                      shares,
+                      close(stockClose),
+                      buy.date(),
+                      fundShares,
+                      close(fundClose),
+                      fundFilled));
           spent += -buy.cash();
         }
         case Sell sell -> {
@@ -139,7 +174,6 @@ public final class Picks {
         case Dividend dividend -> receiveDividend(dividend, dividendsBySymbol);
       }
     }
-    payDistributions(owed, paid, asOfDate, lotsBySymbol, fund);
 
     long contributions = hasDeposits ? deposits : spent;
     long cashOutsideLots = contributions - spent + interestAndTax;
@@ -157,8 +191,9 @@ public final class Picks {
       List<Lot> lots = new ArrayList<>();
       long accountSum = 0;
       long fundSum = 0;
+      boolean selfHolding = entry.getKey().equals(fund);
       for (OpenLot open : entry.getValue()) {
-        Lot lot = open.toLot();
+        Lot lot = open.toLot(owed, selfHolding);
         lots.add(lot);
         accountSum += lot.account();
         fundSum += lot.fund();
@@ -183,43 +218,11 @@ public final class Picks {
 
   /**
    * A symbol's dividend is cash on its real path, outside any lot, and one trace line under that
-   * symbol. It is on your account only, never on a fund path.
+   * symbol. It is on your account only, never on a fund path. The reader refuses a dividend with no
+   * symbol, so every dividend here names one.
    */
   private static void receiveDividend(Dividend dividend, Map<String, Long> dividendsBySymbol) {
-    if (dividend.symbol() == null) {
-      throw new IllegalArgumentException(
-          "A dividend with no symbol is not in the spec, source row " + dividend.sourceRow());
-    }
     dividendsBySymbol.merge(dividend.symbol(), dividend.cash(), Long::sum);
-  }
-
-  /**
-   * Pays every owed distribution with an ex-date on or before {@code upTo}, starting at {@code
-   * next}, to the shares each lot holds now. Called before the first row dated {@code upTo}, so
-   * those are the shares held at the end of the day before the ex-date. Every fund lot is paid. A
-   * lot of the comparison fund itself is paid on your path too. The cash stays inside the lot, so it
-   * is rounded once with it. Returns the next unpaid index.
-   */
-  private static int payDistributions(
-      List<Market.Distribution> owed,
-      int next,
-      LocalDate upTo,
-      Map<String, List<OpenLot>> lotsBySymbol,
-      String fund) {
-    while (next < owed.size() && !owed.get(next).exDate().isAfter(upTo)) {
-      Rational amount = Distributions.amount(owed.get(next));
-      for (Map.Entry<String, List<OpenLot>> entry : lotsBySymbol.entrySet()) {
-        boolean selfHolding = entry.getKey().equals(fund);
-        for (OpenLot lot : entry.getValue()) {
-          lot.fundProceeds = lot.fundProceeds.add(lot.fundShares.multiply(amount));
-          if (selfHolding) {
-            lot.proceeds = lot.proceeds.add(lot.shares.multiply(amount));
-          }
-        }
-      }
-      next++;
-    }
-    return next;
   }
 
   /**
@@ -264,12 +267,15 @@ public final class Picks {
     Rational fraction = sold.divide(held);
     Rational cash = Rational.ofCents(sell.cash());
     Rational fundClose = close(fundTrade);
+    LocalDate fundFilled = Distributions.fillDate((Market.Found) fundTrade, sell.date(), asOfDate);
     for (OpenLot lot : lots) {
       lot.proceeds = lot.proceeds.add(cash.multiply(lot.shares).divide(held));
       lot.shares = lot.shares.subtract(lot.shares.multiply(fraction));
       Rational fundSold = lot.fundShares.multiply(fraction);
       lot.fundProceeds = lot.fundProceeds.add(fundSold.multiply(fundClose));
       lot.fundShares = lot.fundShares.subtract(fundSold);
+      lot.held.add(new Distributions.Held(sell.date(), lot.shares));
+      lot.fundHeld.add(new Distributions.Held(fundFilled, lot.fundShares));
     }
     return null;
   }

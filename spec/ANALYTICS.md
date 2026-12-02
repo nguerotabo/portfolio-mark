@@ -34,7 +34,7 @@ On a `MoneyMovement` row the quantity column is not a share count. The share cou
 
 # Reading the file
 
-The real export uses these types and sub-types. `Trade` plus `BUY` is a buy.`Trade` plus `SELL` is a sale. `MoneyMovement` plus `EFT` with positive cash is a deposit. Negative cash is a withdrawal, and this version refuses it. `Dividend` plus `-` is a dividend. `Interest` plus `-` is interest. `Tax` plus `NRT` is a non-resident tax. On dividend, interest, and tax rows the quantity column copies the cash and is ignored. Any other type, or any sub-type not listed here, refuses the run, and the error names the type and the sub-type. A blank or unknown `activity_sub_type` causes a `type` refusal. 
+The real export uses these types and sub-types. `Trade` plus `BUY` is a buy.`Trade` plus `SELL` is a sale. `MoneyMovement` plus `EFT` with positive cash is a deposit. Negative cash is a withdrawal, and this version refuses it. `Dividend` plus `-` is a dividend. A dividend names a symbol; a dividend row with an empty symbol refuses the run, and the error names the row. `Interest` plus `-` is interest. `Tax` plus `NRT` is a non-resident tax. On dividend, interest, and tax rows the quantity column copies the cash and is ignored. Any other type, or any sub-type not listed here, refuses the run, and the error names the type and the sub-type. A blank or unknown `activity_sub_type` causes a `type` refusal. 
 
 Every number is parsed from its text into an exact value. `185.8904` never passes through a float or a double.
 
@@ -103,7 +103,9 @@ A pick impact is one symbol's real path minus its fund path. The real path is th
 
 A symbol's dividends from the CSV are cash on its real path and one trace line under that symbol, outside any lot. That trace line is the pick's `dividends` integer. The report has no separate trace object.
 
-Every fund path is paid the fund's distributions, and neither side reinvests. For each ex-date on or before the as-of date, a fund lot gets its shares held at the end of the day before the ex-date, times the amount, as cash, inside that lot's single rounding. Your account is not a fund path. When the shares it holds are the comparison fund, those shares are paid that same distribution, which is why a self-holding impact is zero.
+Every fund path is paid the fund's distributions, and neither side reinvests. For each ex-date on or before the as-of date, a fund lot gets its shares held at the end of the day before the ex-date, times the amount, as cash, inside that lot's single rounding.
+
+A fund lot holds its shares from its fill date, the date of the close it was bought at, so it is paid only for an ex-date after that date. A fund sale takes effect on its own fill date the same way. A deposit on Sunday 14 June 2026 fills at the Monday 15 June close: it is not paid a distribution with a Monday ex-date, and it is paid one with a Tuesday ex-date. Monday's close already has that payment taken out, so paying it on top would count the same cash twice. When a fund trade uses the valuation close because the next close falls after the as-of date, the lot is paid no distribution, so that money neither gains nor loses. Your account is not a fund path. When the shares it holds are the comparison fund, those shares are paid that same distribution, which is why a self-holding impact is zero.
 
 Interest and tax land on every path, whether or not the row names a symbol, so they never move a step. That cash stays out of every pick. A pick is the symbol's lots plus its dividends.
 
@@ -158,6 +160,7 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 | A second currency | `currency` | The currency and the row |
 | A second account | `account` | The row |
 | An unknown type or sub-type | `type` | The type, the sub-type, and the row |
+| A dividend with an empty symbol | `dividend-symbol` | The row |
 | A withdrawal | `withdrawal` | The row |
 | Cash outside the tolerance | `cash` | The row and the size of the gap |
 | Cash below zero, when the file has deposits | `cash-below-zero` | The date and the shortfall |
@@ -173,6 +176,7 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 | `currency` | `currency`, `row` |
 | `account` | `row` |
 | `type` | `type`, `subType`, `row` |
+| `dividend-symbol` | `row` |
 | `withdrawal` | `row` |
 | `cash` | `row`, `gap` |
 | `cash-below-zero` | `date`, `shortfall` |

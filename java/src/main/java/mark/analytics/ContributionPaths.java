@@ -74,8 +74,8 @@ public final class ContributionPaths {
     Rational dayOneClose = close(dayOne);
     Rational asOfClose = close(valuation);
     List<Market.Distribution> owed = Distributions.owed(market, fund, asOfDate);
-    Rational dayOnePerShare =
-        asOfClose.add(Distributions.perShareHeldFrom(owed, first.date()));
+    LocalDate dayOneFilled = Distributions.fillDate((Market.Found) dayOne, first.date(), asOfDate);
+    Rational dayOnePerShare = asOfClose.add(Distributions.perShareHeldFrom(owed, dayOneFilled));
 
     long allOnDayOne = interestAndTax;
     long fundOnYourDates = interestAndTax;
@@ -85,8 +85,9 @@ public final class ContributionPaths {
         return new Refused(missing.error(), contribution.sourceRow());
       }
       Rational dollars = Rational.ofCents(contribution.cents());
-      Rational yourDatesPerShare =
-          asOfClose.add(Distributions.perShareHeldFrom(owed, contribution.date()));
+      LocalDate filled =
+          Distributions.fillDate((Market.Found) trade, contribution.date(), asOfDate);
+      Rational yourDatesPerShare = asOfClose.add(Distributions.perShareHeldFrom(owed, filled));
       allOnDayOne += dollars.divide(dayOneClose).multiply(dayOnePerShare).toCents();
       fundOnYourDates += dollars.divide(close(trade)).multiply(yourDatesPerShare).toCents();
     }

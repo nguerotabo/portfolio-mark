@@ -4,12 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 final class CsvReaderTest {
 
@@ -70,6 +73,26 @@ final class CsvReaderTest {
     CsvReader.Error error = error("refuse-withdrawal");
     assertEquals("withdrawal", error.code());
     assertEquals(2, error.fields().get("row"));
+  }
+
+  @Test
+  void aDividendWithNoSymbolRefusesAndNamesTheRow(@TempDir Path folder) throws IOException {
+    Path file = folder.resolve("activities.csv");
+    Files.writeString(
+        file,
+        String.join(
+            "\n",
+            "effective_date,effective_time,settlement_date,account_id,account_type,activity_type,"
+                + "activity_sub_type,description,direction,symbol,name,currency,quantity,"
+                + "unit_price,commission,net_cash_amount",
+            "2026-06-01,,,DEMO,,Trade,BUY,,,Stock A,,CAD,10,10,0,-100",
+            "2026-06-08,,,DEMO,,Dividend,-,,,,,CAD,5.0000,,,5",
+            ""));
+
+    CsvReader.Error error = assertInstanceOf(CsvReader.Error.class, CsvReader.read(file));
+
+    assertEquals("dividend-symbol", error.code());
+    assertEquals(Map.of("row", 3), error.fields());
   }
 
   @Test
