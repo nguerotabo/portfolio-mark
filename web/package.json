@@ -1,12 +1,18 @@
 {
   "name": "portfolio-mark-web",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "format": "prettier --check ."
+    "format": "prettier --check .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --test src/money.test.ts"
   },
   "dependencies": {
     "next": "16.4.6",
