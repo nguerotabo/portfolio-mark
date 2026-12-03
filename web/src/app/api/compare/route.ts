@@ -1,0 +1,133 @@
+import type { Compared, Failure } from "../../../api";
+import { isFull, isRefusal } from "../../../report";
+import { caseFolder, clearRun, writeRun } from "../../../server/cases";
+import { runJava } from "../../../server/java";
+import { downloadPrices } from "../../../server/prices";
+import { saveReport, withFallback } from "../../../server/saved";
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const FUND = /^[A-Z0-9][A-Z0-9.-]{0,19}$/;
+
+type Body = {
+  asOf?: unknown;
+  caseId?: unknown;
+  fund?: unknown;
+};
+
+/**
+ * Downloads closes for an upload's symbols and the chosen fund, writes run.json, and returns
+ * Java's report. Java makes every refusal except a split, which the download refuses. A full
+ * report is saved, and shown only when Java cannot run.
+ */
+export async function POST(request: Request): Promise<Response> {
+  const body = (await request.json().catch(() => null)) as Body | null;
+  const folder = caseFolder(String(body?.caseId ?? ""));
+  if (folder === null) {
+    return failed(
+      { problem: "That upload is gone. Upload the file again." },
+      404,
+    );
+  }
+  const fund = String(body?.fund ?? "")
+    .trim()
+    .toUpperCase();
+  if (!FUND.test(fund)) {
+    return failed({ problem: "Type the comparison fund's symbol." }, 400);
+  }
+  const asOf = String(body?.asOf ?? "");
+  if (!isCalendarDate(asOf)) {
+    return failed({ problem: "Pick an as-of date." }, 400);
+  }
+  if (asOf >= today()) {
+    return failed(
+      {
+        problem:
+          "Pick an as-of date before today. A close for today may not be final.",
+      },
+      400,
+    );
+  }
+
+  await clearRun(folder);
+  const read = await runJava(folder);
+  if ("problem" in read) {
+    return failed(await withFallback(read, folder), 500);
+  }
+  if (isRefusal(read.report)) {
+    return respond({ report: read.report });
+  }
+  const { activities } = read.report;
+  if (activities.length === 0) {
+    return failed({ problem: "The file has no activities to compare." }, 400);
+  }
+
+  // A refusal other than a missing close does not depend on prices, such as an as-of date
+  // before the last activity. Java says so before anything is downloaded.
+  await writeRun(folder, asOf, fund);
+  const unpriced = await runJava(folder);
+  if ("problem" in unpriced) {
+    return failed(await withFallback(unpriced, folder), 500);
+  }
+  if (
+    isRefusal(unpriced.report) &&
+    unpriced.report.error.code !== "missing-close"
+  ) {
+    return respond({ report: unpriced.report });
+  }
+
+  const symbols = new Set<string>();
+  for (const row of activities) {
+    if (row.symbol !== null) {
+      symbols.add(row.symbol);
+    }
+  }
+  symbols.add(fund);
+  const download = await downloadPrices(
+    folder,
+    [...symbols],
+    activities[0].date,
+    asOf,
+  );
+  if ("problem" in download) {
+    await clearRun(folder);
+    return failed(download, 502);
+  }
+  if ("splits" in download) {
+    await clearRun(folder);
+    return respond({ splits: download.splits });
+  }
+  const java = await runJava(folder);
+  if ("problem" in java) {
+    return failed(await withFallback(java, folder), 500);
+  }
+  if (isFull(java.report)) {
+    // A report that could not be saved is still shown.
+    await saveReport(folder, download.prices, java.report).catch(() => {});
+  }
+  return respond({ prices: download.prices, report: java.report });
+}
+
+function respond(compared: Compared): Response {
+  return Response.json(compared);
+}
+
+function failed(failure: Failure, status: number): Response {
+  return Response.json(failure, { status });
+}
+
+function isCalendarDate(text: string): boolean {
+  const time = Date.parse(`${text}T00:00:00Z`);
+  return (
+    DATE.test(text) &&
+    !Number.isNaN(time) &&
+    new Date(time).toISOString().startsWith(text)
+  );
+}
+
+/** Today on this machine's clock, as YYYY-MM-DD. */
+function today(): string {
+  const now = new Date();
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+}

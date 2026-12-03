@@ -1,3 +1,5 @@
+import "./globals.css";
+
 export const metadata = { title: "Portfolio Mark" };
 
 export default function RootLayout({

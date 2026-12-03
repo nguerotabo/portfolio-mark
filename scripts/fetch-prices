@@ -5,13 +5,20 @@
 # ///
 """Download raw closes and distributions once, and save them with their source and date.
 
-The only file in this repository that calls a price site. Run it by hand. The program and CI
+The only file in this repository that calls a price site. Run it by hand for a committed price
+file. The page runs it with --upload for an upload's temporary case. Java, Python, compare, and CI
 never run it.
 
     scripts/fetch-prices --start 2025-01-02 --end 2026-11-27 --out demo XIC=XIC.TO VCN=VCN.TO
 
 Each argument is SYMBOL=TICKER: SYMBOL is what goes in the files and must match the activities
 file and run.json, TICKER is what Yahoo Finance calls it. A bare TICKER uses itself as the symbol.
+
+With --upload, each argument is a symbol from the activities file, or the comparison fund. A
+symbol that contains a dot is the Yahoo ticker. Otherwise it tries SYMBOL.TO, then SYMBOL, and
+keeps the first that returns rows. A symbol neither returns gets no closes and is named in
+SOURCES.md, so Java refuses with a missing close if it needs one. The last line on stdout is a
+JSON summary. A split exits with status 3, and that line names it.
 
 Writes prices.csv (symbol,date,close), distributions.csv (symbol,ex_date,amount_per_share) when
 any symbol paid one, and SOURCES.md, all in --out, replacing what was there. Closes are raw, not
@@ -22,12 +29,15 @@ because the spec does not support splits.
 import argparse
 import csv
 import datetime as dt
+import json
+import math
 import sys
 from decimal import Decimal
 from pathlib import Path
 
 CLOSE_PLACES = Decimal("0.0001")
 AMOUNT_PLACES = Decimal("0.000001")
+SPLIT_EXIT = 3
 
 
 def parse_args():
@@ -35,15 +45,30 @@ def parse_args():
     parser.add_argument("--start", required=True, type=dt.date.fromisoformat)
     parser.add_argument("--end", required=True, type=dt.date.fromisoformat, help="inclusive")
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("symbols", nargs="+", metavar="SYMBOL=TICKER")
+    parser.add_argument(
+        "--upload", action="store_true", help="symbols from an activities file; find each ticker"
+    )
+    parser.add_argument(
+        "symbols", nargs="+", metavar="SYMBOL[=TICKER]", help="with --upload, a bare SYMBOL"
+    )
     args = parser.parse_args()
     if args.end < args.start:
         parser.error("--end is before --start")
     pairs = []
     for item in args.symbols:
-        symbol, _, ticker = item.partition("=")
-        pairs.append((symbol, ticker or symbol))
+        if args.upload:
+            pairs.append((item, upload_tickers(item)))
+        else:
+            symbol, _, ticker = item.partition("=")
+            pairs.append((symbol, [ticker or symbol]))
     return args, pairs
+
+
+def upload_tickers(symbol):
+    """The Yahoo tickers to try, in order, for a symbol from an activities file."""
+    if "." in symbol:
+        return [symbol]
+    return [f"{symbol}.TO", symbol]
 
 
 def decimal_text(value, places):
@@ -54,28 +79,36 @@ def main():
     args, pairs = parse_args()
     import yfinance
 
-    closes, distributions, splits = [], [], []
-    for symbol, ticker in pairs:
-        history = yfinance.Ticker(ticker).history(
-            start=args.start.isoformat(),
-            end=(args.end + dt.timedelta(days=1)).isoformat(),
-            auto_adjust=False,
-            actions=True,
-        )
-        if history.empty:
-            sys.exit(f"No rows for {ticker} from {args.start} to {args.end}.")
+    closes, distributions, splits, used = [], [], [], []
+    for symbol, tickers in pairs:
+        ticker, history = first_with_rows(yfinance, tickers, args.start, args.end)
+        if ticker is None and not args.upload:
+            sys.exit(f"No rows for {tickers[0]} from {args.start} to {args.end}.")
+        used.append((symbol, ticker, tickers))
+        if ticker is None:
+            continue
         for stamp, row in history.iterrows():
             day = stamp.date().isoformat()
-            closes.append((symbol, day, decimal_text(row["Close"], CLOSE_PLACES)))
+            # A row that only carries a distribution has no close. Never write one for it.
+            if not math.isnan(row["Close"]):
+                closes.append((symbol, day, decimal_text(row["Close"], CLOSE_PLACES)))
             if row.get("Dividends", 0):
-                distributions.append(
-                    (symbol, day, decimal_text(row["Dividends"], AMOUNT_PLACES))
-                )
+                distributions.append((symbol, day, decimal_text(row["Dividends"], AMOUNT_PLACES)))
             if row.get("Stock Splits", 0):
-                splits.append(f"{ticker} {day} {row['Stock Splits']}")
+                splits.append((symbol, ticker, day, str(row["Stock Splits"])))
 
     if splits:
-        sys.exit("Split inside the dates, which the spec does not support: " + ", ".join(splits))
+        if args.upload:
+            names = ["symbol", "ticker", "date", "ratio"]
+            found = [dict(zip(names, split, strict=True)) for split in splits]
+            print(json.dumps({"splits": found}))
+            sys.exit(SPLIT_EXIT)
+        sys.exit(
+            "Split inside the dates, which the spec does not support: "
+            + ", ".join(f"{ticker} {day} {ratio}" for _, ticker, day, ratio in splits)
+        )
+    if all(ticker is None for _, ticker, _ in used):
+        sys.exit("No rows from Yahoo Finance for any symbol. Check the network and the symbols.")
 
     args.out.mkdir(parents=True, exist_ok=True)
     write_csv(args.out / "prices.csv", ["symbol", "date", "close"], closes)
@@ -84,8 +117,32 @@ def main():
         write_csv(paid, ["symbol", "ex_date", "amount_per_share"], distributions)
     elif paid.exists():
         paid.unlink()
-    write_sources(args, pairs, len(closes), len(distributions))
-    print(f"{len(closes)} closes and {len(distributions)} distributions written to {args.out}")
+    write_sources(args, used, len(closes), len(distributions))
+    if args.upload:
+        summary = {
+            "closes": len(closes),
+            "distributions": len(distributions),
+            "downloaded": dt.date.today().isoformat(),
+            "source": "Yahoo Finance",
+            "tickers": [{"symbol": symbol, "ticker": ticker} for symbol, ticker, _ in used],
+        }
+        print(json.dumps(summary))
+    else:
+        print(f"{len(closes)} closes and {len(distributions)} distributions written to {args.out}")
+
+
+def first_with_rows(yfinance, tickers, start, end):
+    """The first ticker that returns rows over the dates, with those rows, or (None, None)."""
+    for ticker in tickers:
+        history = yfinance.Ticker(ticker).history(
+            start=start.isoformat(),
+            end=(end + dt.timedelta(days=1)).isoformat(),
+            auto_adjust=False,
+            actions=True,
+        )
+        if not history.empty:
+            return ticker, history
+    return None, None
 
 
 def write_csv(path, header, rows):
@@ -95,10 +152,17 @@ def write_csv(path, header, rows):
         writer.writerows(sorted(rows))
 
 
-def write_sources(args, pairs, close_count, distribution_count):
+def write_sources(args, used, close_count, distribution_count):
     import yfinance
 
-    tickers = "\n".join(f"- `{symbol}`: Yahoo Finance `{ticker}`" for symbol, ticker in pairs)
+    lines = []
+    for symbol, ticker, tried in used:
+        if ticker is None:
+            names = " or ".join(f"`{name}`" for name in tried)
+            lines.append(f"- `{symbol}`: no rows from Yahoo Finance for {names}")
+        else:
+            lines.append(f"- `{symbol}`: Yahoo Finance `{ticker}`")
+    tickers = "\n".join(lines)
     text = f"""# Sources
 
 Downloaded once by `scripts/fetch-prices` on {dt.date.today().isoformat()}, with yfinance

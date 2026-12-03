@@ -33,4 +33,13 @@ export default defineConfig([
     },
   },
   reactHooks.configs.flat.recommended,
+  {
+    // Babel does not track TypeScript types, so these two rules read every type name as a
+    // variable. `npm run typecheck` checks the same things with TypeScript itself.
+    files: ["**/*.{ts,tsx}"],
+    rules: {
+      "no-undef": "off",
+      "no-unused-vars": "off",
+    },
+  },
 ]);
