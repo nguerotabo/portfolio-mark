@@ -1,6 +1,7 @@
 import type { Failure, Uploaded } from "../../../api";
 import { newCase } from "../../../server/cases";
 import { runJava } from "../../../server/java";
+import { withFallback } from "../../../server/saved";
 
 const MAX_UPLOAD_BYTES = 10_000_000;
 
@@ -16,10 +17,11 @@ export async function POST(request: Request): Promise<Response> {
   }
   const { caseId, folder } = await newCase(
     new Uint8Array(await file.arrayBuffer()),
+    file.name,
   );
   const java = await runJava(folder);
   if ("problem" in java) {
-    return failed(java, 500);
+    return failed(await withFallback(java, folder), 500);
   }
   const uploaded: Uploaded = {
     caseId,

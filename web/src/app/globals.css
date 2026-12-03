@@ -120,6 +120,12 @@ button {
   padding: 0.25rem 1rem;
 }
 
+.saved {
+  border-left: 4px solid #c90;
+  margin: 1.5rem 0;
+  padding: 0.25rem 1rem;
+}
+
 .scroll,
 pre {
   overflow-x: auto;

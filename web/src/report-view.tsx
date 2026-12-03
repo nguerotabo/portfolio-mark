@@ -1,4 +1,4 @@
-import type { Failure, Prices, Split } from "./api";
+import type { Failure, Fallback, Prices, Split } from "./api";
 import { formatCents } from "./money";
 import {
   type Activity,
@@ -92,6 +92,35 @@ export function Failed({ failure }: { failure: Failure }) {
       <p>{failure.problem}</p>
       {failure.detail ? <pre>{failure.detail}</pre> : null}
     </section>
+  );
+}
+
+/** Only when Java cannot run. It names the upload it came from, so it is never read as a new report. */
+export function SavedReport({ fallback }: { fallback: Fallback }) {
+  const { sameFile, saved } = fallback;
+  return (
+    <>
+      <section className="saved">
+        <h2>The last saved report, not a new one</h2>
+        <p>
+          Java could not run, so this is the last report saved from a green run.
+          It came from <strong>{saved.fileName}</strong>, uploaded{" "}
+          {localTime(saved.uploadedAt)} (file <code>{saved.fingerprint}</code>
+          ), compared with {saved.report.fund} as of {saved.report.asOf}, and
+          saved {localTime(saved.savedAt)}.
+        </p>
+        <p>
+          {sameFile
+            ? "That is the file you just chose, but the fund and the as-of date are the saved ones above, not what you just typed."
+            : "That is not the file you just chose. Nothing below describes the file you just chose."}
+        </p>
+      </section>
+      <ReportView
+        closes={`Its closes were downloaded on ${saved.prices.downloaded} for that run, so it will not match the Wealthsimple app.`}
+        prices={saved.prices}
+        report={saved.report}
+      />
+    </>
   );
 }
 
@@ -386,7 +415,7 @@ function Sources({ prices }: { prices: Prices }) {
       <p className="quiet">
         {count(prices.closes, "raw close")} and{" "}
         {count(prices.distributions, "cash distribution")} from {prices.source},
-        downloaded {prices.downloaded} into this upload&apos;s temporary case.
+        downloaded {prices.downloaded} for this report.
       </p>
       <table>
         <thead>
@@ -410,6 +439,10 @@ function Sources({ prices }: { prices: Prices }) {
 
 function count(amount: number, noun: string): string {
   return `${amount} ${noun}${amount === 1 ? "" : "s"}`;
+}
+
+function localTime(iso: string): string {
+  return new Date(iso).toLocaleString();
 }
 
 /** Java does not keep its fields in one order, so they are listed in ASCII order. */

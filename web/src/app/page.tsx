@@ -2,7 +2,7 @@
 
 import type { Compared, Failure, Fixture, Uploaded } from "../api";
 import { isRefusal, type Report } from "../report";
-import { Failed, ReportView, SplitRefusals } from "../report-view";
+import { Failed, ReportView, SavedReport, SplitRefusals } from "../report-view";
 import { type FormEvent, useEffect, useState } from "react";
 
 const UPLOAD_CLOSES =
@@ -11,7 +11,8 @@ const FIXTURE_CLOSES = "The closes are the fixture's committed prices.";
 
 /**
  * One page. Upload a file and Java's read-only report fills the transaction table. Type a fund
- * and an as-of date, and the report Java writes after the download fills the rest.
+ * and an as-of date, and the report Java writes after the download fills the rest. When Java
+ * cannot run, the last saved report takes its place, under the upload it came from.
  * ?case=<fixture> shows a committed fixture instead, with its own prices and no download.
  */
 export default function Page() {
@@ -100,6 +101,7 @@ export default function Page() {
   const prices =
     compared !== null && "prices" in compared ? compared.prices : null;
   const readable = uploaded !== null && !isRefusal(uploaded.report);
+  const fallback = failure?.fallback;
 
   return (
     <main>
@@ -173,12 +175,16 @@ export default function Page() {
       {compared !== null && "splits" in compared && (
         <SplitRefusals splits={compared.splits} />
       )}
-      {shown !== undefined && (
-        <ReportView
-          closes={fixture === null ? UPLOAD_CLOSES : FIXTURE_CLOSES}
-          prices={prices}
-          report={shown}
-        />
+      {fallback !== undefined ? (
+        <SavedReport fallback={fallback} />
+      ) : (
+        shown !== undefined && (
+          <ReportView
+            closes={fixture === null ? UPLOAD_CLOSES : FIXTURE_CLOSES}
+            prices={prices}
+            report={shown}
+          />
+        )
       )}
     </main>
   );

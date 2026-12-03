@@ -1,11 +1,28 @@
 // What the page and its routes send each other. None of this is part of Java's report.
 
-import type { Report } from "./report";
+import type { FullReport, Report } from "./report";
 
 /** Java or the download could not run at all. A refusal is not a failure: it is a report. */
 export type Failure = {
   detail?: string;
+  fallback?: Fallback;
   problem: string;
+};
+
+/** Sent only when Java cannot run: the last saved report, and whether it came from this request's file. */
+export type Fallback = {
+  sameFile: boolean;
+  saved: Saved;
+};
+
+/** The report of the last green run, with the upload it came from. */
+export type Saved = {
+  fileName: string;
+  fingerprint: string;
+  prices: Prices;
+  report: FullReport;
+  savedAt: string;
+  uploadedAt: string;
 };
 
 export type Ticker = {

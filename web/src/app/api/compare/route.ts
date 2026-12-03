@@ -1,8 +1,9 @@
 import type { Compared, Failure } from "../../../api";
-import { isRefusal } from "../../../report";
+import { isFull, isRefusal } from "../../../report";
 import { caseFolder, clearRun, writeRun } from "../../../server/cases";
 import { runJava } from "../../../server/java";
 import { downloadPrices } from "../../../server/prices";
+import { saveReport, withFallback } from "../../../server/saved";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const FUND = /^[A-Z0-9][A-Z0-9.-]{0,19}$/;
@@ -15,7 +16,8 @@ type Body = {
 
 /**
  * Downloads closes for an upload's symbols and the chosen fund, writes run.json, and returns
- * Java's report. Java makes every refusal except a split, which the download refuses.
+ * Java's report. Java makes every refusal except a split, which the download refuses. A full
+ * report is saved, and shown only when Java cannot run.
  */
 export async function POST(request: Request): Promise<Response> {
   const body = (await request.json().catch(() => null)) as Body | null;
@@ -49,7 +51,7 @@ export async function POST(request: Request): Promise<Response> {
   await clearRun(folder);
   const read = await runJava(folder);
   if ("problem" in read) {
-    return failed(read, 500);
+    return failed(await withFallback(read, folder), 500);
   }
   if (isRefusal(read.report)) {
     return respond({ report: read.report });
@@ -64,7 +66,7 @@ export async function POST(request: Request): Promise<Response> {
   await writeRun(folder, asOf, fund);
   const unpriced = await runJava(folder);
   if ("problem" in unpriced) {
-    return failed(unpriced, 500);
+    return failed(await withFallback(unpriced, folder), 500);
   }
   if (
     isRefusal(unpriced.report) &&
@@ -96,7 +98,11 @@ export async function POST(request: Request): Promise<Response> {
   }
   const java = await runJava(folder);
   if ("problem" in java) {
-    return failed(java, 500);
+    return failed(await withFallback(java, folder), 500);
+  }
+  if (isFull(java.report)) {
+    // A report that could not be saved is still shown.
+    await saveReport(folder, download.prices, java.report).catch(() => {});
   }
   return respond({ prices: download.prices, report: java.report });
 }
