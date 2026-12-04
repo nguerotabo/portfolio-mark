@@ -43,4 +43,20 @@ public class ActivityTest {
     assertEquals("110", sell.unitPrice());
     assertEquals(55000, sell.cash());
   }
+
+  @Test
+  void build_withdrawal_record() throws Exception {
+    Withdrawal withdrawal =
+        new Withdrawal(
+            5, LocalDate.parse("2026-01-05"), null, null, "CAD", "-300.0000", null, -30000);
+
+    assertEquals(5, withdrawal.sourceRow());
+    assertEquals(LocalDate.parse("2026-01-05"), withdrawal.date());
+    assertEquals(null, withdrawal.time());
+    assertEquals(null, withdrawal.symbol());
+    assertEquals("CAD", withdrawal.currency());
+    assertEquals("-300.0000", withdrawal.quantity());
+    assertEquals(null, withdrawal.unitPrice());
+    assertEquals(-30000, withdrawal.cash());
+  }
 }

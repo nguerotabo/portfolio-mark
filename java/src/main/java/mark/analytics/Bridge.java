@@ -16,7 +16,9 @@ public record Bridge(long allOnDayOne, long fundOnYourDates, long benchmark, lon
 
   public sealed interface Result permits Built, Refused {}
 
-  public record Built(Bridge bridge, Picks.Replay replay) implements Result {}
+  public record Built(
+      Bridge bridge, Picks.Replay replay, List<ContributionPaths.Shortfall> shortfalls)
+      implements Result {}
 
   public record Refused(CsvReader.Error error) implements Result {}
 
@@ -60,6 +62,7 @@ public record Bridge(long allOnDayOne, long fundOnYourDates, long benchmark, lon
     return new Built(
         new Bridge(
             values.allOnDayOne(), values.fundOnYourDates(), replay.benchmark(), replay.account()),
-        replay);
+        replay,
+        values.shortfalls());
   }
 }

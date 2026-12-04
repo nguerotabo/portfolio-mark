@@ -9,6 +9,7 @@ import mark.ledger.CsvReader;
 import mark.ledger.Deposit;
 import mark.ledger.Interest;
 import mark.ledger.Tax;
+import mark.ledger.Withdrawal;
 import mark.market.Market;
 
 /**
@@ -23,9 +24,21 @@ public final class ContributionPaths {
 
   public record Contribution(int sourceRow, LocalDate date, long cents) {}
 
+  /** {@code cents} is the withdrawal's cash without the minus sign. */
+  public record Withdrawn(int sourceRow, LocalDate date, long cents) {}
+
+  /**
+   * A contribution path that held fewer fund shares than a withdrawal needed. {@code date} is the
+   * withdrawal row's date, and {@code path} is {@code allOnDayOne} or {@code fundOnYourDates}.
+   * Proves withdrawal-shortfall.
+   */
+  public record Shortfall(LocalDate date, String path) {}
+
   public sealed interface Result permits Values, Refused {}
 
-  public record Values(long allOnDayOne, long fundOnYourDates) implements Result {}
+  /** {@code shortfalls} are in the sort order of their withdrawals, all on day one first. */
+  public record Values(long allOnDayOne, long fundOnYourDates, List<Shortfall> shortfalls)
+      implements Result {}
 
   /** {@code sourceRow} is the contribution the refusal was hit on. */
   public record Refused(CsvReader.Error error, int sourceRow) implements Result {}
@@ -46,6 +59,21 @@ public final class ContributionPaths {
     return List.copyOf(deposits.isEmpty() ? purchases : deposits);
   }
 
+  /**
+   * Every withdrawal, in sort order. Proves withdrawal, withdrawal-weekend, and
+   * withdrawal-shortfall.
+   */
+  public static List<Withdrawn> withdrawals(List<Activity> activities) {
+    List<Withdrawn> withdrawals = new ArrayList<>();
+    for (Activity activity : activities) {
+      if (activity instanceof Withdrawal withdrawal) {
+        withdrawals.add(
+            new Withdrawn(withdrawal.sourceRow(), withdrawal.date(), -withdrawal.cash()));
+      }
+    }
+    return List.copyOf(withdrawals);
+  }
+
   public static Result calculate(
       List<Activity> activities, Market.Book market, String fund, LocalDate asOfDate) {
     long interestAndTax = 0;
@@ -59,7 +87,7 @@ public final class ContributionPaths {
 
     List<Contribution> contributions = contributions(activities);
     if (contributions.isEmpty()) {
-      return new Values(interestAndTax, interestAndTax);
+      return new Values(interestAndTax, interestAndTax, List.of());
     }
 
     Contribution first = contributions.get(0);
@@ -91,7 +119,7 @@ public final class ContributionPaths {
       allOnDayOne += dollars.divide(dayOneClose).multiply(dayOnePerShare).toCents();
       fundOnYourDates += dollars.divide(close(trade)).multiply(yourDatesPerShare).toCents();
     }
-    return new Values(allOnDayOne, fundOnYourDates);
+    return new Values(allOnDayOne, fundOnYourDates, List.of());
   }
 
   private static Rational close(Market.Lookup lookup) {

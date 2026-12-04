@@ -66,6 +66,17 @@ public record ReportRow(
               deposit.quantity(),
               deposit.unitPrice(),
               deposit.cash());
+      case Withdrawal withdrawal ->
+          row(
+              "withdrawal",
+              withdrawal.sourceRow(),
+              withdrawal.date(),
+              withdrawal.time(),
+              withdrawal.symbol(),
+              withdrawal.currency(),
+              withdrawal.quantity(),
+              withdrawal.unitPrice(),
+              withdrawal.cash());
       case Dividend dividend ->
           row(
               "dividend",

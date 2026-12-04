@@ -13,6 +13,7 @@ import mark.ledger.Dividend;
 import mark.ledger.Interest;
 import mark.ledger.Sell;
 import mark.ledger.Tax;
+import mark.ledger.Withdrawal;
 import mark.market.Market;
 
 /**
@@ -20,8 +21,8 @@ import mark.market.Market;
  * whole cents.
  *
  * <p>Proves buys-only, half-cent, refuse-missing-close, walkthrough, refuse-oversell,
- * dividend-quantity, interest-and-tax, dividend-then-buy, dividend-and-distribution, and
- * self-holding.
+ * dividend-quantity, interest-and-tax, dividend-then-buy, dividend-and-distribution, self-holding,
+ * withdrawal, withdrawal-weekend, and withdrawal-shortfall.
  */
 public final class Picks {
 
@@ -123,6 +124,7 @@ public final class Picks {
     List<Market.Distribution> owed = Distributions.owed(market, fund, asOfDate);
     long deposits = 0;
     long spent = 0;
+    long withdrawn = 0;
     long interestAndTax = 0;
     boolean hasDeposits = false;
 
@@ -170,6 +172,7 @@ public final class Picks {
           hasDeposits = true;
           deposits += deposit.cash();
         }
+        case Withdrawal withdrawal -> withdrawn += -withdrawal.cash();
         case Interest interest -> interestAndTax += interest.cash();
         case Tax tax -> interestAndTax += tax.cash();
         case Dividend dividend -> receiveDividend(dividend, dividendsBySymbol);
@@ -177,7 +180,7 @@ public final class Picks {
     }
 
     long contributions = hasDeposits ? deposits : spent;
-    long cashOutsideLots = contributions - spent + interestAndTax;
+    long cashOutsideLots = contributions - spent - withdrawn + interestAndTax;
 
     Map<String, List<OpenLot>> symbols = new TreeMap<>(lotsBySymbol);
     for (String symbol : dividendsBySymbol.keySet()) {
