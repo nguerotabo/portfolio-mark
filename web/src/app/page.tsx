@@ -1,17 +1,26 @@
 "use client";
 
 import type { Compared, Failure, Fixture, Uploaded } from "../api";
+import { Failed, Refused, SplitRefusals } from "../notices";
 import { isRefusal, type Report } from "../report";
-import { Failed, ReportView, SavedReport, SplitRefusals } from "../report-view";
-import { type FormEvent, useEffect, useState } from "react";
+import { ReadSummary, ReportView, SavedReport } from "../report-view";
+import {
+  type DragEvent,
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
 
 const UPLOAD_CLOSES =
   "The closes were downloaded for this run, and every value is for the as-of date you chose, so it will not match the Wealthsimple app.";
 const FIXTURE_CLOSES = "The closes are the fixture's committed prices.";
 
+type Stage = "compare" | "fixture" | "upload";
+
 /**
- * One page. Upload a file and Java's read-only report fills the transaction table. Type a fund
- * and an as-of date, and the report Java writes after the download fills the rest. When Java
+ * One page, three steps. Upload a file and Java's read-only report lists its activities. Type a
+ * fund and an as-of date, and the report Java writes after the download is the result. When Java
  * cannot run, the last saved report takes its place, under the upload it came from.
  * ?case=<fixture> shows a committed fixture instead, with its own prices and no download.
  */
@@ -22,8 +31,12 @@ export default function Page() {
   } | null>(null);
   const [uploaded, setUploaded] = useState<Uploaded | null>(null);
   const [compared, setCompared] = useState<Compared | null>(null);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    at: Stage;
+    failure: Failure;
+  } | null>(null);
+  const [busy, setBusy] = useState<{ at: Stage; text: string } | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [fund, setFund] = useState("");
   const [asOf, setAsOf] = useState("");
 
@@ -35,7 +48,7 @@ export default function Page() {
     send<Fixture>(`/api/report?case=${encodeURIComponent(name)}`).then(
       (body) => {
         if ("problem" in body) {
-          setFailure(body);
+          setFailure({ at: "fixture", failure: body });
         } else {
           setFixture({ name, report: body.report });
         }
@@ -44,7 +57,7 @@ export default function Page() {
   }, []);
 
   async function chooseFile(file: File | undefined) {
-    if (file === undefined) {
+    if (file === undefined || busy !== null) {
       return;
     }
     setUploaded(null);
@@ -52,7 +65,7 @@ export default function Page() {
     setFailure(null);
     setFund("");
     setAsOf("");
-    setBusy(`Reading ${file.name} with Java…`);
+    setBusy({ at: "upload", text: `Reading ${file.name} with Java…` });
     const form = new FormData();
     form.append("file", file);
     const body = await send<Uploaded>("/api/upload", {
@@ -61,10 +74,16 @@ export default function Page() {
     });
     setBusy(null);
     if ("problem" in body) {
-      setFailure(body);
+      setFailure({ at: "upload", failure: body });
     } else {
       setUploaded(body);
     }
+  }
+
+  function drop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setDragging(false);
+    chooseFile(event.dataTransfer.files[0]);
   }
 
   async function compare(event: FormEvent<HTMLFormElement>) {
@@ -74,9 +93,10 @@ export default function Page() {
     }
     setCompared(null);
     setFailure(null);
-    setBusy(
-      `Downloading closes for ${fund} and every symbol in ${uploaded.fileName}, then running Java…`,
-    );
+    setBusy({
+      at: "compare",
+      text: `Downloading prices for ${fund} and every stock in ${uploaded.fileName}, then running Java…`,
+    });
     const body = await send<Compared>("/api/compare", {
       body: JSON.stringify({ asOf, caseId: uploaded.caseId, fund }),
       headers: { "content-type": "application/json" },
@@ -84,64 +104,155 @@ export default function Page() {
     });
     setBusy(null);
     if ("problem" in body) {
-      setFailure(body);
+      setFailure({ at: "compare", failure: body });
     } else {
       setCompared(body);
     }
   }
 
-  let shown: Report | undefined;
-  if (fixture !== null) {
-    shown = fixture.report;
-  } else if (compared === null) {
-    shown = uploaded?.report;
-  } else if ("report" in compared) {
-    shown = compared.report;
+  const read =
+    uploaded !== null && !isRefusal(uploaded.report) ? uploaded.report : null;
+  const lastActivity = read?.activities.at(-1)?.date;
+  const fallback = failure?.failure.fallback;
+  const failedAt = (stage: Stage) =>
+    failure?.at === stage ? <Failed failure={failure.failure} /> : null;
+  const busyAt = (stage: Stage) =>
+    busy?.at === stage ? (
+      <p aria-live="polite" className="busy">
+        <span aria-hidden="true" className="spinner" />
+        {busy.text}
+      </p>
+    ) : null;
+
+  let result: ReactNode = null;
+  if (fallback !== undefined) {
+    result = <SavedReport fallback={fallback} />;
+  } else if (fixture !== null) {
+    result = (
+      <ReportView
+        closes={FIXTURE_CLOSES}
+        prices={null}
+        report={fixture.report}
+      />
+    );
+  } else if (compared !== null) {
+    result =
+      "splits" in compared ? (
+        <SplitRefusals splits={compared.splits} />
+      ) : (
+        <ReportView
+          closes={UPLOAD_CLOSES}
+          prices={"prices" in compared ? compared.prices : null}
+          report={compared.report}
+        />
+      );
   }
-  const prices =
-    compared !== null && "prices" in compared ? compared.prices : null;
-  const readable = uploaded !== null && !isRefusal(uploaded.report);
-  const fallback = failure?.fallback;
 
   return (
     <main>
-      <header>
+      <header className="top">
         <h1>Portfolio Mark</h1>
-        <p className="quiet">
-          Did your choices beat simply buying a fund you pick, on your own
-          dates, and which choices made the difference?
+        <p className="muted">
+          Did your stock picks beat a simple fund you choose, with the same
+          money on the same dates? And which picks made the difference?
         </p>
       </header>
 
-      {fixture === null ? (
-        <section className="controls">
-          <label>
-            Activities CSV
-            <input
-              accept=".csv,text/csv"
-              disabled={busy !== null}
-              onChange={(event) => chooseFile(event.target.files?.[0])}
-              type="file"
-            />
-          </label>
-          {readable && (
-            <form onSubmit={compare}>
-              <label>
-                Comparison fund
+      {fixture !== null || failure?.at === "fixture" ? (
+        <section className="card banner">
+          <p>
+            {fixture === null ? (
+              "A fixture"
+            ) : (
+              <>
+                Fixture <code>{fixture.name}</code>
+              </>
+            )}
+            , run with its committed prices. Nothing was downloaded.{" "}
+            <a href="/">Upload a file instead.</a>
+          </p>
+        </section>
+      ) : (
+        <>
+          <Step
+            done={read !== null}
+            number={1}
+            open
+            title="Upload your activities"
+          >
+            <label
+              className={`drop${dragging ? " over" : ""}${uploaded === null ? "" : " compact"}`}
+              onDragLeave={() => setDragging(false)}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragging(true);
+              }}
+              onDrop={drop}
+            >
+              <input
+                accept=".csv,text/csv"
+                className="file"
+                disabled={busy !== null}
+                onChange={(event) => {
+                  chooseFile(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+                type="file"
+              />
+              {uploaded === null ? (
+                <>
+                  <span className="drop-main">
+                    Choose your activities CSV, or drop it here
+                  </span>
+                  <span className="small muted">
+                    Wealthsimple&apos;s activities export for one account. The
+                    file is copied to a temporary folder on the computer running
+                    this page. Only its stock symbols leave it, to download
+                    prices.
+                  </span>
+                </>
+              ) : (
+                <span>
+                  Using <strong>{uploaded.fileName}</strong>.{" "}
+                  <span className="link">Choose another file</span>
+                </span>
+              )}
+            </label>
+            {busyAt("upload")}
+            {failedAt("upload")}
+            {uploaded !== null && isRefusal(uploaded.report) && (
+              <Refused notice={uploaded.report.error} />
+            )}
+            {read !== null && <ReadSummary report={read} />}
+          </Step>
+
+          <Step
+            done={compared !== null}
+            number={2}
+            open={read !== null}
+            title="Choose a fund and a date"
+          >
+            <form className="choose" onSubmit={compare}>
+              <label className="field">
+                <span className="field-label">Comparison fund</span>
                 <input
                   autoComplete="off"
                   disabled={busy !== null}
                   onChange={(event) =>
                     setFund(event.target.value.toUpperCase())
                   }
-                  placeholder="Symbol"
+                  placeholder="Ticker"
                   required
                   spellCheck={false}
                   value={fund}
                 />
+                <span className="small muted">
+                  The fund to measure your picks against. A Canadian listing
+                  works without .TO.
+                </span>
               </label>
-              <label>
-                As-of date
+              <label className="field">
+                <span className="field-label">As-of date</span>
                 <input
                   disabled={busy !== null}
                   onChange={(event) => setAsOf(event.target.value)}
@@ -149,44 +260,66 @@ export default function Page() {
                   type="date"
                   value={asOf}
                 />
+                <span className="small muted">
+                  Everything is valued on this date. It must be before today
+                  {lastActivity === undefined
+                    ? ""
+                    : `, and on or after your last activity, ${lastActivity}`}
+                  .
+                </span>
               </label>
               <button
+                className="primary"
                 disabled={busy !== null || fund.trim() === "" || asOf === ""}
                 type="submit"
               >
                 Compare
               </button>
             </form>
-          )}
-        </section>
-      ) : (
-        <p className="quiet">
-          Fixture <code>{fixture.name}</code>, run with its committed prices.
-          Nothing was downloaded. <a href="/">Upload a file instead.</a>
-        </p>
+            {busyAt("compare")}
+          </Step>
+
+          <Step
+            done={false}
+            number={3}
+            open={result !== null || failure?.at === "compare"}
+            title={result === null ? "Read the result" : "Your result"}
+          />
+        </>
       )}
 
-      {busy !== null && (
-        <p aria-live="polite" className="quiet">
-          {busy}
-        </p>
-      )}
-      {failure !== null && <Failed failure={failure} />}
-      {compared !== null && "splits" in compared && (
-        <SplitRefusals splits={compared.splits} />
-      )}
-      {fallback !== undefined ? (
-        <SavedReport fallback={fallback} />
-      ) : (
-        shown !== undefined && (
-          <ReportView
-            closes={fixture === null ? UPLOAD_CLOSES : FIXTURE_CLOSES}
-            prices={prices}
-            report={shown}
-          />
-        )
-      )}
+      {failedAt("compare")}
+      {failedAt("fixture")}
+      {result}
     </main>
+  );
+}
+
+function Step({
+  children,
+  done,
+  number,
+  open,
+  title,
+}: {
+  children?: ReactNode;
+  done: boolean;
+  number: number;
+  open: boolean;
+  title: string;
+}) {
+  return (
+    <section
+      className={`card step${open ? "" : " closed"}${done ? " done" : ""}`}
+    >
+      <h2 className="step-title">
+        <span aria-hidden="true" className="badge">
+          {done ? "✓" : number}
+        </span>
+        {title}
+      </h2>
+      {open && children}
+    </section>
   );
 }
 
