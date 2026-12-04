@@ -2,33 +2,115 @@ package mark.analytics;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import mark.ledger.Activity;
 import mark.ledger.Buy;
 import mark.ledger.CsvReader;
 import mark.ledger.Deposit;
 import mark.ledger.Interest;
 import mark.ledger.Tax;
+import mark.ledger.Withdrawal;
 import mark.market.Market;
 
 /**
- * All on day one and fund on your dates. Each contribution is its own fund lot, bought and held.
- * Neither path sells. Each lot is paid the fund's distributions inside its single rounding.
- * Interest and tax are cash on both.
+ * All on day one and fund on your dates. Each contribution is its own fund lot. Neither path sells
+ * because a stock was sold. A withdrawal sells fund shares worth its dollars, the same fraction
+ * from every lot the path holds, and the proceeds stay inside each lot. Each lot is paid the fund's
+ * distributions inside its single rounding. Interest and tax are cash on both, and a withdrawal
+ * takes its dollars out of that cash.
  *
  * <p>Proves walkthrough, weekend-deposit, as-of-input, buys-only, half-cent,
- * dividend-and-distribution, and self-holding.
+ * dividend-and-distribution, self-holding, withdrawal, withdrawal-weekend, withdrawal-shortfall,
+ * and deposit-sub-types.
  */
 public final class ContributionPaths {
 
   public record Contribution(int sourceRow, LocalDate date, long cents) {}
 
+  /**
+   * A contribution path that held fewer fund shares than a withdrawal needed. {@code date} is the
+   * withdrawal row's date, and {@code path} is {@code allOnDayOne} or {@code fundOnYourDates}.
+   * Proves withdrawal-shortfall.
+   */
+  public record Shortfall(LocalDate date, String path) {}
+
   public sealed interface Result permits Values, Refused {}
 
-  public record Values(long allOnDayOne, long fundOnYourDates) implements Result {}
+  /** {@code shortfalls} are in the sort order of their withdrawals, all on day one first. */
+  public record Values(long allOnDayOne, long fundOnYourDates, List<Shortfall> shortfalls)
+      implements Result {}
 
-  /** {@code sourceRow} is the contribution the refusal was hit on. */
+  /** {@code sourceRow} is the contribution or withdrawal the refusal was hit on. */
   public record Refused(CsvReader.Error error, int sourceRow) implements Result {}
+
+  /** One fund lot, exact until it is rounded once on the as-of date. */
+  private static final class FundLot {
+    private Rational shares;
+    private Rational proceeds = Rational.ZERO;
+    private final List<Distributions.Held> held = new ArrayList<>();
+
+    private FundLot(Rational shares, LocalDate filled) {
+      this.shares = shares;
+      held.add(new Distributions.Held(filled, shares));
+    }
+
+    private long toCents(Rational asOfClose, List<Market.Distribution> owed) {
+      Rational paid = Rational.ZERO;
+      for (Market.Distribution distribution : owed) {
+        Rational amount = Distributions.amount(distribution);
+        paid = paid.add(Distributions.heldBefore(held, distribution.exDate()).multiply(amount));
+      }
+      return shares.multiply(asOfClose).add(proceeds).add(paid).toCents();
+    }
+  }
+
+  /** One contribution path's fund lots, in the order they were contributed. */
+  private static final class Path {
+    private final String name;
+    private final List<FundLot> lots = new ArrayList<>();
+
+    private Path(String name) {
+      this.name = name;
+    }
+
+    private void buy(Rational shares, LocalDate filled) {
+      lots.add(new FundLot(shares, filled));
+    }
+
+    /**
+     * Sells {@code wanted} shares at {@code close}, the same fraction from every lot, taking effect
+     * on {@code filled}. When the path holds fewer, it sells every share it holds and returns
+     * false.
+     */
+    private boolean sell(Rational wanted, Rational close, LocalDate filled) {
+      Rational held = Rational.ZERO;
+      for (FundLot lot : lots) {
+        held = held.add(lot.shares);
+      }
+      boolean enough = wanted.compareTo(held) <= 0;
+      if (held.signum() == 0) {
+        return enough;
+      }
+      Rational fraction = enough ? wanted.divide(held) : Rational.parse("1");
+      for (FundLot lot : lots) {
+        Rational sold = lot.shares.multiply(fraction);
+        lot.proceeds = lot.proceeds.add(sold.multiply(close));
+        lot.shares = lot.shares.subtract(sold);
+        lot.held.add(new Distributions.Held(filled, lot.shares));
+      }
+      return enough;
+    }
+
+    private long toCents(Rational asOfClose, List<Market.Distribution> owed) {
+      long cents = 0;
+      for (FundLot lot : lots) {
+        cents += lot.toCents(asOfClose, owed);
+      }
+      return cents;
+    }
+  }
 
   private ContributionPaths() {}
 
@@ -46,6 +128,10 @@ public final class ContributionPaths {
     return List.copyOf(deposits.isEmpty() ? purchases : deposits);
   }
 
+  /**
+   * All on day one buys every lot on the first contribution date, so it holds them all before any
+   * withdrawal. Fund on your dates holds a lot from its own row on, in sort order.
+   */
   public static Result calculate(
       List<Activity> activities, Market.Book market, String fund, LocalDate asOfDate) {
     long interestAndTax = 0;
@@ -59,7 +145,7 @@ public final class ContributionPaths {
 
     List<Contribution> contributions = contributions(activities);
     if (contributions.isEmpty()) {
-      return new Values(interestAndTax, interestAndTax);
+      return new Values(interestAndTax, interestAndTax, List.of());
     }
 
     Contribution first = contributions.get(0);
@@ -72,26 +158,53 @@ public final class ContributionPaths {
       return new Refused(missing.error(), first.sourceRow());
     }
     Rational dayOneClose = close(dayOne);
+    LocalDate dayOneFilled = Distributions.fillDate((Market.Found) dayOne, first.date(), asOfDate);
+
+    Path allOnDayOne = new Path("allOnDayOne");
+    Map<Integer, Contribution> contributionAt = new HashMap<>();
+    for (Contribution contribution : contributions) {
+      allOnDayOne.buy(Rational.ofCents(contribution.cents()).divide(dayOneClose), dayOneFilled);
+      contributionAt.put(contribution.sourceRow(), contribution);
+    }
+
+    Path fundOnYourDates = new Path("fundOnYourDates");
+    List<Shortfall> shortfalls = new ArrayList<>();
+    long withdrawn = 0;
+    for (Activity activity : activities) {
+      Contribution contribution = contributionAt.get(activity.sourceRow());
+      if (contribution != null) {
+        Market.Lookup trade = market.tradeClose(fund, contribution.date(), asOfDate);
+        if (trade instanceof Market.Missing missing) {
+          return new Refused(missing.error(), contribution.sourceRow());
+        }
+        LocalDate filled =
+            Distributions.fillDate((Market.Found) trade, contribution.date(), asOfDate);
+        fundOnYourDates.buy(Rational.ofCents(contribution.cents()).divide(close(trade)), filled);
+      } else if (activity instanceof Withdrawal withdrawal) {
+        Market.Lookup trade = market.tradeClose(fund, withdrawal.date(), asOfDate);
+        if (trade instanceof Market.Missing missing) {
+          return new Refused(missing.error(), withdrawal.sourceRow());
+        }
+        Rational close = close(trade);
+        Rational wanted = Rational.ofCents(-withdrawal.cash()).divide(close);
+        LocalDate filled =
+            Distributions.fillDate((Market.Found) trade, withdrawal.date(), asOfDate);
+        for (Path path : List.of(allOnDayOne, fundOnYourDates)) {
+          if (!path.sell(wanted, close, filled)) {
+            shortfalls.add(new Shortfall(withdrawal.date(), path.name));
+          }
+        }
+        withdrawn += -withdrawal.cash();
+      }
+    }
+
     Rational asOfClose = close(valuation);
     List<Market.Distribution> owed = Distributions.owed(market, fund, asOfDate);
-    LocalDate dayOneFilled = Distributions.fillDate((Market.Found) dayOne, first.date(), asOfDate);
-    Rational dayOnePerShare = asOfClose.add(Distributions.perShareHeldFrom(owed, dayOneFilled));
-
-    long allOnDayOne = interestAndTax;
-    long fundOnYourDates = interestAndTax;
-    for (Contribution contribution : contributions) {
-      Market.Lookup trade = market.tradeClose(fund, contribution.date(), asOfDate);
-      if (trade instanceof Market.Missing missing) {
-        return new Refused(missing.error(), contribution.sourceRow());
-      }
-      Rational dollars = Rational.ofCents(contribution.cents());
-      LocalDate filled =
-          Distributions.fillDate((Market.Found) trade, contribution.date(), asOfDate);
-      Rational yourDatesPerShare = asOfClose.add(Distributions.perShareHeldFrom(owed, filled));
-      allOnDayOne += dollars.divide(dayOneClose).multiply(dayOnePerShare).toCents();
-      fundOnYourDates += dollars.divide(close(trade)).multiply(yourDatesPerShare).toCents();
-    }
-    return new Values(allOnDayOne, fundOnYourDates);
+    long cash = interestAndTax - withdrawn;
+    return new Values(
+        allOnDayOne.toCents(asOfClose, owed) + cash,
+        fundOnYourDates.toCents(asOfClose, owed) + cash,
+        List.copyOf(shortfalls));
   }
 
   private static Rational close(Market.Lookup lookup) {

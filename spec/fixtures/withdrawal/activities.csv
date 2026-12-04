@@ -1,0 +1,6 @@
+effective_date,effective_time,settlement_date,account_id,account_type,activity_type,activity_sub_type,description,direction,symbol,name,currency,quantity,unit_price,commission,net_cash_amount
+2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,1000.0000,,,1000
+2026-06-01,,,DEMO,,Trade,BUY,,,Stock A,,CAD,50,20,0,-1000
+2026-06-08,,,DEMO,,MoneyMovement,EFT,,,,,CAD,550.0000,,,550
+2026-06-15,,,DEMO,,Trade,SELL,,,Stock A,,CAD,25,24,0,600
+2026-06-22,,,DEMO,,MoneyMovement,EFT,,,,,CAD,-800.0000,,,-800

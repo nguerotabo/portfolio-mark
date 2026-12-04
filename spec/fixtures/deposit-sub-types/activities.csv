@@ -1,0 +1,4 @@
+effective_date,effective_time,settlement_date,account_id,account_type,activity_type,activity_sub_type,description,direction,symbol,name,currency,quantity,unit_price,commission,net_cash_amount
+2026-06-01,,,DEMO,,MoneyMovement,E_TRFIN,,,,,CAD,500.0000,,,500
+2026-06-08,,,DEMO,,BonusPayment,CASHBACK,,,,,CAD,20.0000,,,20
+2026-06-15,,,DEMO,,Trade,BUY,,,Stock A,,CAD,10,50,0,-500

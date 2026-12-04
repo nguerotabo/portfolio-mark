@@ -13,6 +13,11 @@ import org.junit.jupiter.api.Test;
 
 final class CsvReaderTest {
 
+  private static final String HEADER =
+      "effective_date,effective_time,settlement_date,account_id,account_type,activity_type,"
+          + "activity_sub_type,description,direction,symbol,name,currency,quantity,unit_price,"
+          + "commission,net_cash_amount";
+
   @Test
   void refuseColumnNamesTheMissingColumn() {
     CsvReader.Error error = error("refuse-column");
@@ -139,6 +144,42 @@ final class CsvReaderTest {
     Sell sale = assertInstanceOf(Sell.class, walkthrough.get(2));
     assertEquals("50", sale.quantity());
     assertEquals(300000L, sale.cash());
+  }
+
+  @Test
+  void withdrawalAndDepositSubTypesMapToThoseRecords() {
+    Withdrawal withdrawal = assertInstanceOf(Withdrawal.class, success("withdrawal").get(4));
+    assertEquals("-800.0000", withdrawal.quantity());
+    assertEquals(-80000L, withdrawal.cash());
+
+    List<Activity> subTypes = success("deposit-sub-types");
+    assertEquals(50000L, assertInstanceOf(Deposit.class, subTypes.get(0)).cash());
+    assertEquals(2000L, assertInstanceOf(Deposit.class, subTypes.get(1)).cash());
+  }
+
+  @Test
+  void eTransferOrCashbackWithoutPositiveCashIsAType() throws Exception {
+    CsvReader.Error transfer =
+        assertInstanceOf(
+            CsvReader.Error.class,
+            CsvReader.read(rows("2026-06-01,,,DEMO,,MoneyMovement,E_TRFIN,,,,,CAD,-5.0000,,,-5")));
+    assertEquals("type", transfer.code());
+    assertEquals("E_TRFIN", transfer.fields().get("subType"));
+    assertEquals(2, transfer.fields().get("row"));
+
+    CsvReader.Error cashback =
+        assertInstanceOf(
+            CsvReader.Error.class,
+            CsvReader.read(rows("2026-06-01,,,DEMO,,BonusPayment,CASHBACK,,,,,CAD,0,,,0")));
+    assertEquals("type", cashback.code());
+    assertEquals("CASHBACK", cashback.fields().get("subType"));
+  }
+
+  private static Path rows(String... rows) throws Exception {
+    Path file = Files.createTempFile("activities", ".csv");
+    file.toFile().deleteOnExit();
+    Files.writeString(file, HEADER + "\n" + String.join("\n", rows) + "\n");
+    return file;
   }
 
   private static CsvReader.Error error(String fixture) {

@@ -137,6 +137,55 @@ def test_two_contribution_dates() -> None:
     )
 
 
+def test_a_withdrawal_larger_than_the_fund_paths_hold() -> None:
+    days = trading_days(8)
+    fund = tuple(Decimal(price) for price in ("10", "9.5", "9", "8.5", "8", "7.6", "7.2", "6.8"))
+    stock = tuple(
+        Decimal(price) for price in ("10", "10.8", "11.6", "12.4", "13.2", "13", "13", "13")
+    )
+    rows = (
+        Row(0, "", "deposit", "", Decimal(0), Decimal(0), Decimal("110")),
+        Row(1, "10:00:00", "buy", "S1", Decimal(10), Decimal("10.8"), Decimal("-108")),
+        Row(4, "11:00:00", "sell", "S1", Decimal(10), Decimal("13.2"), Decimal("132")),
+        Row(6, "14:00:00", "withdrawal", "", Decimal(0), Decimal(0), Decimal("-134")),
+    )
+    ledger = Ledger(days, 7, ((FUND, fund), ("S1", stock)), 5, Decimal("0.50"), rows)
+    check_drawn(
+        Drawn(
+            ledger=ledger,
+            split_index=1,
+            swap=None,
+            single_contribution=True,
+            flat_fund=False,
+            twin_symbol=None,
+        )
+    )
+
+
+def test_a_withdrawal_before_a_later_e_transfer() -> None:
+    days = trading_days(8)
+    fund = tuple(Decimal(price) for price in ("10", "10", "11", "11", "12", "12", "12", "13"))
+    rows = (
+        Row(0, "", "deposit", "", Decimal(0), Decimal(0), Decimal("100")),
+        Row(1, "10:00:00", "buy", "S1", Decimal(4), Decimal("10"), Decimal("-40")),
+        Row(2, "14:00:00", "withdrawal", "", Decimal(0), Decimal(0), Decimal("-30")),
+        Row(4, "09:00:00", "transfer", "", Decimal(0), Decimal(0), Decimal("60")),
+        Row(5, "09:00:00", "cashback", "", Decimal(0), Decimal(0), Decimal("2")),
+    )
+    ledger = Ledger(days, 7, ((FUND, fund), ("S1", _constant("10"))), 5, Decimal("0.50"), rows)
+    check_drawn(
+        Drawn(
+            ledger=ledger,
+            split_index=1,
+            swap=None,
+            single_contribution=False,
+            flat_fund=False,
+            twin_symbol=None,
+            extra_withdrawal=(3, Decimal("20")),
+        )
+    )
+
+
 @settings(
     max_examples=EXAMPLES,
     deadline=None,
