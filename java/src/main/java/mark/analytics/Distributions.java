@@ -52,17 +52,6 @@ final class Distributions {
     return List.copyOf(owed);
   }
 
-  /** The amount per share paid to a lot filled on {@code filled} and held to the as-of date. */
-  static Rational perShareHeldFrom(List<Market.Distribution> owed, LocalDate filled) {
-    Rational total = Rational.ZERO;
-    for (Market.Distribution distribution : owed) {
-      if (distribution.exDate().isAfter(filled)) {
-        total = total.add(amount(distribution));
-      }
-    }
-    return total;
-  }
-
   static Rational amount(Market.Distribution distribution) {
     return Rational.parse(distribution.amountPerShare());
   }

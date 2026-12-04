@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import mark.analytics.Bridge;
+import mark.analytics.ContributionPaths;
 import mark.analytics.Picks;
 import mark.ledger.Activity;
 import mark.ledger.CsvReader;
@@ -25,9 +26,9 @@ import mark.ledger.ReportRow;
  * <p>Proves the activities of deposit-quantity, dividend-quantity, cash-check, and same-second, and
  * the errors of refuse-column, refuse-currency, refuse-account, refuse-type, refuse-withdrawal,
  * refuse-cash, refuse-cash-below-zero, and refuse-as-of. With {@code run.json}, also the paths,
- * steps, headline, and picks of every fixture with {@code run.json}, and refuse-missing-close and
- * refuse-oversell. A folder of those fixtures is one batch: one line per fixture, in name order,
- * each the same report as running that fixture alone.
+ * steps, headline, and picks of every fixture with {@code run.json}, refuse-missing-close and
+ * refuse-oversell, and the warnings of withdrawal-shortfall. A folder of those fixtures is one
+ * batch: one line per fixture, in name order, each the same report as running that fixture alone.
  */
 public final class Cases {
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -106,8 +107,25 @@ public final class Cases {
     root.put("bestPick", replay.bestPick());
     root.put("largestDrag", replay.largestDrag());
     root.set("activities", activitiesNode(run.activities()));
-    root.set("warnings", warningsNode(run.warnings()));
+    root.set("warnings", warningsNode(withShortfalls(run.warnings(), built.shortfalls())));
     return JSON.writeValueAsString(root);
+  }
+
+  /** The reader's warnings, then one {@code withdrawal-shortfall} per short path. */
+  private static List<CaseRead.Warning> withShortfalls(
+      List<CaseRead.Warning> warnings, List<ContributionPaths.Shortfall> shortfalls) {
+    List<CaseRead.Warning> all = new ArrayList<>(warnings);
+    for (ContributionPaths.Shortfall shortfall : shortfalls) {
+      String date = shortfall.date().toString();
+      String path =
+          shortfall.path().equals("allOnDayOne") ? "All on day one" : "Fund on your dates";
+      all.add(
+          new CaseRead.Warning(
+              "withdrawal-shortfall",
+              Map.of("date", date, "path", shortfall.path()),
+              path + " held fewer fund shares than the withdrawal on " + date + " needed."));
+    }
+    return all;
   }
 
   private static ArrayNode picksNode(List<Picks.Pick> picks) {

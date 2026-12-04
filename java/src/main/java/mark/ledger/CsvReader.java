@@ -22,7 +22,8 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
   /**
    * Proves deposit-quantity, dividend-quantity, cash-check, same-second, refuse-column,
    * refuse-currency, refuse-account, refuse-type, refuse-withdrawal, refuse-cash,
-   * refuse-cash-below-zero, refuse-as-of, refuse-dividend-symbol.
+   * refuse-cash-below-zero, refuse-as-of, refuse-dividend-symbol, withdrawal, and
+   * deposit-sub-types.
    */
   public static CsvReader read(Path activitiesCsv) {
     List<String> lines = readLines(activitiesCsv);
@@ -105,20 +106,24 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
           dollars,
           false);
     }
-    if (type.equals("MoneyMovement") && subType.equals("EFT")) {
-      if (dollars.signum() < 0) {
-        return bad(
-            new Error(
-                "withdrawal", fields("row", sourceRow), "Withdrawal at row " + sourceRow + "."));
-      }
-      if (dollars.signum() > 0) {
-        return ok(
-            new Deposit(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-            accountId,
-            currency,
-            dollars,
-            true);
-      }
+    if (type.equals("MoneyMovement") && subType.equals("EFT") && dollars.signum() < 0) {
+      return ok(
+          new Withdrawal(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
+          accountId,
+          currency,
+          dollars,
+          false);
+    }
+    boolean depositType =
+        type.equals("MoneyMovement") && (subType.equals("EFT") || subType.equals("E_TRFIN"))
+            || type.equals("BonusPayment") && subType.equals("CASHBACK");
+    if (depositType && dollars.signum() > 0) {
+      return ok(
+          new Deposit(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
+          accountId,
+          currency,
+          dollars,
+          true);
     }
     if (type.equals("Dividend") && subType.equals("-")) {
       if (symbol == null) {
@@ -185,6 +190,12 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
         if (below != null) {
           return below;
         }
+      }
+      if (!deposits && piece.activity() instanceof Withdrawal withdrawal) {
+        return new Error(
+            "withdrawal",
+            fields("row", withdrawal.sourceRow()),
+            "Withdrawal at row " + withdrawal.sourceRow() + " in a file with no deposits.");
       }
       if (currency == null) {
         currency = piece.currency();
