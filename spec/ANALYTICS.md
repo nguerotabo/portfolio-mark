@@ -28,13 +28,13 @@ The as-of date is never earlier than the last activity. The fund is a symbol the
 
 # Normalized row
 
-The normalized row is date, time, type, symbol, currency, quantity, unit price, cash, and the source row number. Cash is `net_cash_amount` in signed whole cents. A buy is negative. `net_cash_amount` must be multipled by 100 to convert it from dollars to cents for precision.  Symbol is empty on a pure cash row. A deposit, a symbol-less interest row, and a symbol-less tax row are pure cash rows. A dividend that names a symbol is not one. The reading rules decide which of those rows is a deposit, interest, tax, or a withdrawal. The source row is the CSV line number. The header is line 1, so the first activity is line 2.
+The normalized row is date, time, type, symbol, currency, quantity, unit price, cash, and the source row number. Cash is `net_cash_amount` in signed whole cents. A buy is negative. `net_cash_amount` must be multipled by 100 to convert it from dollars to cents for precision.  Symbol is empty on a pure cash row. A deposit, a withdrawal, a symbol-less interest row, and a symbol-less tax row are pure cash rows. A dividend that names a symbol is not one. The reading rules decide which of those rows is a deposit, interest, tax, or a withdrawal. The source row is the CSV line number. The header is line 1, so the first activity is line 2.
 
-On a `MoneyMovement` row the quantity column is not a share count. The share count is zero. Cash is `net_cash_amount`.
+On a `MoneyMovement` row and a `BonusPayment` row the quantity column is not a share count. The share count is zero. Cash is `net_cash_amount`.
 
 # Reading the file
 
-The real export uses these types and sub-types. `Trade` plus `BUY` is a buy.`Trade` plus `SELL` is a sale. `MoneyMovement` plus `EFT` with positive cash is a deposit. Negative cash is a withdrawal, and this version refuses it. `Dividend` plus `-` is a dividend. A dividend names a symbol; a dividend row with an empty symbol refuses the run, and the error names the row. `Interest` plus `-` is interest. `Tax` plus `NRT` is a non-resident tax. On dividend, interest, and tax rows the quantity column copies the cash and is ignored. Any other type, or any sub-type not listed here, refuses the run, and the error names the type and the sub-type. A blank or unknown `activity_sub_type` causes a `type` refusal. 
+The real export uses these types and sub-types. `Trade` plus `BUY` is a buy.`Trade` plus `SELL` is a sale. `MoneyMovement` plus `EFT` with positive cash is a deposit, and with negative cash it is a withdrawal. `MoneyMovement` plus `E_TRFIN`, an Interac e-Transfer in, with positive cash is a deposit. `BonusPayment` plus `CASHBACK`, cashback paid into the account, with positive cash is a deposit. Cashback is money from outside the account, not a return on what the account holds, so the contribution paths invest it on its date like any other deposit. An `E_TRFIN` or `CASHBACK` row whose cash is not positive causes a `type` refusal. A withdrawal in a file with no deposits refuses the run, and the error names the row: without deposits, nothing in the file shows where the withdrawn money came from. `Dividend` plus `-` is a dividend. A dividend names a symbol; a dividend row with an empty symbol refuses the run, and the error names the row. `Interest` plus `-` is interest. `Tax` plus `NRT` is a non-resident tax. On dividend, interest, and tax rows the quantity column copies the cash and is ignored. Any other type, or any sub-type not listed here, refuses the run, and the error names the type and the sub-type. A blank or unknown `activity_sub_type` causes a `type` refusal. 
 
 Every number is parsed from its text into an exact value. `185.8904` never passes through a float or a double.
 
@@ -44,7 +44,7 @@ Sort by `effective_date`, then `effective_time`. A row with no time sorts before
 
 Cash is always `net_cash_amount`. It is what moved, so it is never recomputed.  In the case of a `Trade` plus `BUY`, the buy's cash is (shares times price plus commission) * negative, and a sale's cash should equal shares times price minus commission. Quantities and prices both print to four decimals, so the tolerance is `0.00005 × price` plus `0.00005 × shares` plus half a cent. The tolerance and the gap are both in dollars, the CSV's unit, before `net_cash_amount` is multiplied by 100. The gap is the absolute difference between `net_cash_amount` and the expected cash. Half a cent in that sum is `$0.005`. Every trade in the real export falls inside that tolerance, and the worst gap is under half a cent. Outside the tolerance, the run refuses.
 
-When the file has deposits, your cash, the running sum of `net_cash_amount`, must be zero or more at the end of every day. Below zero means the file is missing an earlier deposit or transfer, and the run refuses. The real export's whole file does this on one day. The slice in `exports/activities-slice.csv` stops before that day, and that slice is the real export's later run. This is a note about that one file. A run reads the case folder it was given.
+When the file has deposits, your cash, the running sum of `net_cash_amount`, must be zero or more at the end of every day. Below zero means the file is missing an earlier deposit or transfer, and the run refuses. A withdrawal counts in that sum like any other row, so a withdrawal of money the file never deposited refuses here. The real export's whole file does this on one day. The slice in `exports/activities-slice.csv` stops before that day, and that slice is the real export's later run. This is a note about that one file. A run reads the case folder it was given.
 
 # Money
 
@@ -70,9 +70,9 @@ A close more than 20% away from the same symbol's previous close prints a warnin
 
 All four paths are valued on the as-of date.
 
-1. **All on day one.** Every contribution dollar buys the fund on the first contribution date and is held.
-2. **Fund on your dates.** Each contribution buys the fund on its own date and is held.
-3. **Benchmark.** Each purchase's dollars buy the fund that day. Each sale sells the same fraction of the matching fund shares. Proceeds are cash.
+1. **All on day one.** Every contribution dollar buys the fund on the first contribution date and is held. Each withdrawal sells its dollars of the fund on its own date.
+2. **Fund on your dates.** Each contribution buys the fund on its own date and is held. Each withdrawal sells its dollars of the fund on its own date.
+3. **Benchmark.** Each purchase's dollars buy the fund that day. Each sale sells the same fraction of the matching fund shares. Proceeds are cash. Each withdrawal comes out of cash.
 4. **Your account.** What happened: shares from the CSV valued at the as-of close, plus all cash.
 
 The three steps are the gaps between neighbouring paths, so the steps add up.
@@ -89,15 +89,25 @@ Contributions are the deposits when the file has any. Otherwise each purchase is
 
 Each contribution is its own fund lot on both contribution paths. All on day one buys every one of those lots on the first contribution date. It treats later cash as if it had already existed then.
 
-Neither contribution path sells because a stock was sold.
+Neither contribution path sells because a stock was sold. They sell only for a withdrawal.
 
 Each purchase is its own lot on your path and its own fund lot on the benchmark.
 
 Your path and your account are the same path: what happened. A symbol's real path is that symbol's lots and dividends inside your account. 
 
-Every path starts with no cash, and a contribution adds its cash on its date. With no deposits, each purchase is its own contribution, so it brings exactly the cash it spends, even when an earlier sale's proceeds could have paid for it. A path's value is its lots' cents plus its cash outside any lot: the contributions, minus what its purchases spent, plus interest and tax, plus, on your account, the dividends. Sale proceeds stay inside the lot that sold, so they are never counted twice. That is why the cash outside any lot can go below zero when proceeds pay for a later purchase, while your cash in the refusal rule above cannot.
+Every path starts with no cash, and a contribution adds its cash on its date. With no deposits, each purchase is its own contribution, so it brings exactly the cash it spends, even when an earlier sale's proceeds could have paid for it. A path's value is its lots' cents plus its cash outside any lot: the contributions, minus what its purchases spent, minus the withdrawals, plus interest and tax, plus, on your account, the dividends. Sale proceeds stay inside the lot that sold, so they are never counted twice. That is why the cash outside any lot can go below zero when proceeds pay for a later purchase or a withdrawal, while your cash in the refusal rule above cannot.
 
 A sale's fraction is the shares sold divided by the shares held just before the sale, in sort order. Every lot of that symbol sells that fraction, and so does every fund lot that came from it, each at its own price. Proceeds are cash and earn nothing. Selling more shares than are held refuses the run. A sale never consumes one chosen lot.
+
+A withdrawal takes the same dollars out of every path on its date. Its dollars are the row's cash without the minus sign, so they are whole cents. Every path's cash outside any lot drops by those dollars on its date.
+
+On your account and the benchmark, that is all. A withdrawal is not a trade, so the benchmark sells no fund. When you sold a stock to pay for it, that sale already sold the matching fund shares.
+
+On both contribution paths, the withdrawal also sells fund shares worth exactly its dollars. The fill is a fund sale's close: that day's close, the next close within 7 days, or the valuation close when the next close falls after the as-of date. The shares sold are the dollars divided by that close, kept exact. Every fund lot on the path sells the same fraction: the shares sold divided by the shares the path holds just before the withdrawal, in sort order. Each lot keeps its share of the proceeds inside the lot, as a sale's proceeds stay inside the lot that sold. The proceeds and the cash taken out cancel, so the path loses only the fund shares it no longer holds. The sale takes effect on its fill date, as any fund sale does for distributions. Both contribution paths sell the same number of shares at the same close, so a withdrawal does not move when the money arrived, apart from each lot's cent rounding, unless one of them is short.
+
+A contribution path is short when it holds fewer fund shares than its withdrawal needs. It sells every share it holds, and its cash outside any lot still drops by the full dollars, so the path's value can go below zero. The run warns with `withdrawal-shortfall`, naming the date and the path. The contribution paths are measurements, like the benchmark, not portfolios you could have held.
+
+A withdrawal sells no stock on your path and no fund on any pick's fund path, so it moves no pick, and stock selection still equals the sum of the pick impacts.
 
 A pick impact is one symbol's real path minus its fund path. The real path is that symbol's lots and dividends. The fund path is the same dollars on the same dates, with the same sale fractions, plus the distributions those fund lots were paid.
 
@@ -109,9 +119,9 @@ A fund lot holds its shares from its fill date, the date of the close it was bou
 
 Interest and tax land on every path, whether or not the row names a symbol, so they never move a step. That cash stays out of every pick. A pick is the symbol's lots plus its dividends.
 
-Deposited cash that is never spent stays cash on your account and the benchmark. The contribution paths invest all of it, so it shows up in cash and sales.
+Deposited cash that is never spent stays cash on your account and the benchmark. The contribution paths invest all of it, so it shows up in cash and sales. A withdrawal comes out of cash on your account and the benchmark, and out of the fund on the contribution paths, so that gap shows up in cash and sales too.
 
-When sale proceeds pay for a later purchase, the benchmark's cash can go below zero. That is allowed. The benchmark is a measurement, not a portfolio you could have held.
+When sale proceeds pay for a later purchase or a withdrawal, the benchmark's cash can go below zero. That is allowed. The benchmark is a measurement, not a portfolio you could have held.
 
 Holding the comparison fund itself has an impact of zero, apart from the gap between the fill and that day's close and the cent rounding of the trade's cash. The fill is the trade's `unit_price`. The gap is that price minus the fund's close on the trade date.
 
@@ -161,7 +171,7 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 | A second account | `account` | The row |
 | An unknown type or sub-type | `type` | The type, the sub-type, and the row |
 | A dividend with an empty symbol | `dividend-symbol` | The row |
-| A withdrawal | `withdrawal` | The row |
+| A withdrawal in a file with no deposits | `withdrawal` | The row |
 | Cash outside the tolerance | `cash` | The row and the size of the gap |
 | Cash below zero, when the file has deposits | `cash-below-zero` | The date and the shortfall |
 | An as-of date before the last activity | `as-of` | Both dates |
@@ -184,6 +194,7 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 | `oversell` | `symbol`, `date` |
 | `missing-close` | `symbol`, `date` |
 | `price-jump` | `symbol`, `date`, `previousDate` |
+| `withdrawal-shortfall` | `date`, `path` |
 
 ## Warnings 
 
@@ -192,6 +203,9 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 | Warning | Code | The warning names |
 | --- | --- | --- |
 | A close more than 20% from the previous close, at most 7 days earlier | `price-jump` | The symbol and the two dates |
+| A contribution path holds fewer fund shares than a withdrawal needs | `withdrawal-shortfall` | The withdrawal's date and the path |
+
+In a `withdrawal-shortfall` warning, `date` is the withdrawal row's date, and `path` is `allOnDayOne` or `fundOnYourDates`. When both paths are short on one withdrawal, there are two warnings, `allOnDayOne` first. `withdrawal-shortfall` warnings come after every `price-jump` warning, in the sort order of their withdrawals.
 
 
 # Report
@@ -212,7 +226,7 @@ Money fields are integer cents. Quantities and prices are strings, exactly as th
 
 `activities` is an array of normalized rows: `date`, `time` (string or `null`), `type`, `symbol` (string or `null`), `currency`, `quantity` (string or `null`), `unitPrice` (string or `null`), `cash` (integer cents), and `sourceRow` (integer).
 
-the following are the `type` options. `buy` for a buy, `sale` for a sale, `deposit` for a deposit, `dividend` for a dividend, `interest` for interest, and `tax` for tax.
+the following are the `type` options. `buy` for a buy, `sale` for a sale, `deposit` for a deposit, `withdrawal` for a withdrawal, `dividend` for a dividend, `interest` for interest, and `tax` for tax. An `E_TRFIN` or `CASHBACK` deposit is `deposit`; its source row says which kind it was.
 
 `warnings` is an array. Each warning has `code`, `fields`, and `message`. A warning does not stop the run.
 

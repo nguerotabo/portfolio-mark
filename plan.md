@@ -10,7 +10,7 @@ This file is the source of truth for scope, architecture, workflow, and the sche
 
 The early Python sketch and `demo.html` have been removed. Do not restore them. Do not treat any fund, including QQC, as a built-in default. Until the week of 18 January, `README.md` only points here.
 
-Ready by 31 January 2027. Interviews are most likely February and March 2027. One person, with agents writing most of the code under Who writes what. About 101 project hours over twelve weeks, plus about 3 hours a week of OOP practice, with one empty buffer week. The work runs the way a team with agents works: pull requests, reviews, and releases.
+Ready by 31 January 2027. Interviews are most likely February and March 2027. One person, with agents writing most of the code under Who writes what. About 109 project hours over twelve weeks, plus about 3 hours a week of OOP practice, with one empty buffer week. The work runs the way a team with agents works: pull requests, reviews, and releases.
 
 ## What it is
 
@@ -20,9 +20,9 @@ A person uploads one Wealthsimple activities CSV, picks one comparison fund, and
 
 The four paths, all valued on the as-of date:
 
-1. **All on day one.** Every contribution dollar buys the fund on the first contribution date and is held.
-2. **Fund on your dates.** Each contribution buys the fund on its own date and is held.
-3. **Benchmark.** Each purchase's dollars buy the fund that day. Each sale sells the same fraction of the matching fund shares. Proceeds are cash.
+1. **All on day one.** Every contribution dollar buys the fund on the first contribution date and is held. Each withdrawal sells its dollars of the fund on its own date.
+2. **Fund on your dates.** Each contribution buys the fund on its own date and is held. Each withdrawal sells its dollars of the fund on its own date.
+3. **Benchmark.** Each purchase's dollars buy the fund that day. Each sale sells the same fraction of the matching fund shares. Proceeds are cash. Each withdrawal comes out of cash.
 4. **Your account.** What happened: shares from the CSV valued at the as-of close, plus all cash.
 
 The three steps:
@@ -44,7 +44,7 @@ There is one page and no Next button. The page does not calculate. Java writes a
 - Not Northrail. A Northrail entry is an account, cents, a transfer, and a time. It has no symbol, shares, or price. Do not import its schema, Kotlin services, or ops screens. Integer cents, history that is never edited, and a label on money changes are the parts that carry over.
 - Not replacement replay. Swapping one named stock for another named stock is stretch, after the bridge is green.
 - Not an assistant. An assistant may later explain a report the two engines already matched. It does not compute. It is not on the January page.
-- Not withdrawals. An EFT with negative cash refuses the run.
+- Not withdrawals without deposits. A withdrawal in a file with no deposits refuses the run, because nothing in the file shows where its money came from.
 - Not a database, not Spring, not CodeQL.
 - Not deployed. The page runs on your machine, because it accepts brokerage files.
 
@@ -126,7 +126,7 @@ Both engines' reports are checked against these on every generated ledger. The s
 - A ledger with a single contribution has "when the money arrived" equal to zero.
 - Adding an interest or tax row moves all four paths by the same cents, and no step.
 
-Hypothesis draws a ledger: one to five symbols, sometimes including the comparison fund itself; deposits, buys, sales no larger than the shares held, dividends, and interest; and a fund with distributions, with a close on every date the ledger needs. When the ledger has deposits, purchases never take cash below zero. Some share counts and prices are chosen so that a lot's value lands exactly on a half cent, because random values almost never do. The harness writes each ledger as a case, runs both engines, compares every field, and checks every invariant. On a failure, Hypothesis shrinks the ledger. Save that small ledger as a fixture, compute its answer on paper, fix the engine that is wrong, and add an entry to `docs/mistakes.md`.
+Hypothesis draws a ledger: one to five symbols, sometimes including the comparison fund itself; deposits, some written as e-Transfers or cashback; withdrawals; buys, sales no larger than the shares held, dividends, and interest; and a fund with distributions, with a close on every date the ledger needs. When the ledger has deposits, purchases and withdrawals never take cash below zero. A ledger without deposits has no withdrawal. Some share counts and prices are chosen so that a lot's value lands exactly on a half cent, because random values almost never do. The harness writes each ledger as a case, runs both engines, compares every field, and checks every invariant. On a failure, Hypothesis shrinks the ledger. Save that small ledger as a fixture, compute its answer on paper, fix the engine that is wrong, and add an entry to `docs/mistakes.md`.
 
 The real export runs through both engines before each rehearsal. It has no expected file, so agreement is the check. It is never committed and never runs in CI.
 
@@ -359,7 +359,7 @@ Java reads every fixture into activities, closes, and distributions. No replay y
 1. The agent creates a Java 21 Gradle project in `java/` with JUnit 5, and one test that runs every fixture folder. No Spring and no database. The runner skips only the fixture and field pairs listed in `spec/fixtures/pending.txt`, and prints each one it skips. You write that list, and you remove a line when its part is built. The agent also adds a CI workflow that runs `./gradlew test` on every pull request. From now on, it must pass before a pull request can merge.
 2. You write, in `mark.ledger`, a sealed interface `Activity` with one record per type: `Buy`, `Sell`, `Deposit`, `Dividend`, `Interest`, `Tax`. Each carries its source row. A switch over `Activity` must cover every type, so the compiler points at the case you forgot.
 3. You write a test that builds three activities by hand and reads them back. No file yet.
-4. You write the reader's signature and name the fixtures in step 10. The agent writes the CSV reader. An unknown or missing column refuses and names it. Types and sub-types map as the spec says. A withdrawal, or an unknown type or sub-type, refuses and names it.
+4. You write the reader's signature and name the fixtures in step 10. The agent writes the CSV reader. An unknown or missing column refuses and names it. Types and sub-types map as the spec says. A withdrawal in a file with no deposits, or an unknown type or sub-type, refuses and names it.
 5. Every number is parsed from its text, as in `new BigDecimal("185.8904")`, never through a `double`. Cash is `net_cash_amount` in whole cents, the cash check uses the spec's tolerance, and quantity is shares only on trades.
 6. Sort by effective date and time. A row with no time goes first on its date. Rows with the same timestamp keep file order.
 7. Read `run.json`. Without it, the program only reads, and the report holds activities and warnings.
@@ -487,6 +487,23 @@ One page that shows Java's report for any activities CSV, with prices downloaded
 Done when someone else can upload an activities file whose symbols can be priced, type a fund and an as-of date, and read the bridge without help, and the gate passed.
 
 Stop. No second copy of the math in the page. No replacement control and no assistant. Java and Python still do not call the network. CI does not download prices.
+
+### Before the cold run — withdrawals, e-Transfers, and cashback
+
+A rule change, run the way Changing a rule says, so a real export with withdrawals, Interac e-Transfers in, and cashback reads instead of refusing. The spec states the rules. You write the answers, and the agent writes the code behind your signatures. About 8 hours.
+
+1. Read the spec's new rules until you can recompute a withdrawal on paper: the same dollars out of every path on its date, fund sold on the two contribution paths and cash taken on the other two, `withdrawal-shortfall` when a contribution path is short, and a withdrawal in a file with no deposits still refused.
+2. Add invariant sentences for withdrawals to Checks before any code.
+3. Describe four new fixtures with every number. `withdrawal`: deposits, a purchase, a sale, and a withdrawal paid from the proceeds. `withdrawal-weekend`: a withdrawal on a Sunday and a fund distribution with a Monday ex-date. `withdrawal-shortfall`: a withdrawal larger than a contribution path holds. `deposit-sub-types`: an `E_TRFIN` deposit and a `CASHBACK` deposit. An agent types the input files. You compute every `expected.json` on paper. That makes 28 fixtures. `refuse-withdrawal` has no deposits, so it still refuses, unchanged.
+4. Add a `Withdrawal` record to `Activity`, with its test, and write the signatures where a withdrawal enters the paths. The agent maps `E_TRFIN` and `CASHBACK` to `Deposit` and a negative `EFT` to `Withdrawal` in the reader, and fills in the paths behind your signatures. It reuses your sale fraction and never rewrites it.
+5. Python changes from the spec diff, in its own chat, on a different model from the one that wrote the Java. It never sees the Java diff.
+6. The agent extends the generator to draw withdrawals and the two deposit sub-types, and updates the page's words for `withdrawal` and `withdrawal-shortfall`.
+7. Write the decision record for taking the same dollars out of every path.
+8. Run the gate.
+
+Done when the four new fixtures match your paper answers in both engines, compare agrees on generated ledgers with withdrawals, the real export's withdrawals read, and the gate passed.
+
+Stop. No e-Transfer out, corporate action, or second account until a real row shows it and the spec names it.
 
 ### 18–24 January — cold run
 
