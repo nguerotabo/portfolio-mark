@@ -11,17 +11,20 @@ from invariants import (
     InvariantBreak,
     bridge_sums_to_the_account,
     flat_fund_leaves_timing_and_cash_at_zero,
+    flat_fund_withdrawal_moves_no_step,
     interest_or_tax_moves_every_path_by_the_same_cents,
     pick_impacts_sum_to_stock_selection,
     reordering_same_timestamp_buys_changes_nothing,
     single_contribution_has_no_timing_gap,
     split_buy_moves_each_path_by_at_most_one_cent_per_extra_lot,
     twin_has_zero_impact,
+    withdrawal_moves_account_and_benchmark_by_the_same_cents_and_no_pick,
 )
 from ledgers import (
     Drawn,
     Ledger,
     add_cash_row,
+    add_withdrawal,
     case_text,
     end_of_day_cash_stays_non_negative,
     render,
@@ -88,7 +91,14 @@ def _variants(drawn: Drawn) -> list[tuple[str, Ledger, str]]:
     taxed = add_cash_row(drawn.ledger, "tax", Decimal("-1"))
     if end_of_day_cash_stays_non_negative(taxed):
         found.append(("04-tax", taxed, "tax"))
+    if drawn.extra_withdrawal is not None:
+        withdrawn = add_withdrawal(drawn.ledger, *drawn.extra_withdrawal)
+        found.append(("05-withdrawal", withdrawn, "withdrawal"))
     return found
+
+
+def _short(report: dict) -> bool:
+    return any(warning["code"] == "withdrawal-shortfall" for warning in report["warnings"])
 
 
 def _require_report(ledger: Ledger, name: str, engine: str, report: dict) -> None:
@@ -149,6 +159,14 @@ def check_drawn(drawn: Drawn) -> None:
             interest_or_tax_moves_every_path_by_the_same_cents(base, by_role["interest"], 300)
             if "tax" in by_role:
                 interest_or_tax_moves_every_path_by_the_same_cents(base, by_role["tax"], -100)
+            if "withdrawal" in by_role and drawn.extra_withdrawal is not None:
+                withdrawn = by_role["withdrawal"]
+                cents = -int(drawn.extra_withdrawal[1] * 100)
+                withdrawal_moves_account_and_benchmark_by_the_same_cents_and_no_pick(
+                    base, withdrawn, cents
+                )
+                if drawn.flat_fund and not _short(withdrawn):
+                    flat_fund_withdrawal_moves_no_step(base, withdrawn)
         except InvariantBreak as problem:
             _fail(drawn.ledger, str(problem))
     finally:

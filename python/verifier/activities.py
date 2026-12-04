@@ -30,7 +30,7 @@ class Activity:
     row: int
     day: date
     time: str  # empty when the file has none
-    kind: str  # buy, sale, deposit, dividend, interest, tax
+    kind: str  # buy, sale, deposit, withdrawal, dividend, interest, tax
     symbol: str  # empty on a pure cash row
     currency: str
     quantity: str | None
@@ -65,13 +65,18 @@ def cash_cents(raw: RawRow) -> int:
     return int(cents)
 
 
+# Money from outside the account. Each is a deposit only when its cash is positive.
+_DEPOSIT_TYPES = {
+    ("MoneyMovement", "EFT"),
+    ("MoneyMovement", "E_TRFIN"),
+    ("BonusPayment", "CASHBACK"),
+}
+
+
 def is_deposit(raw: RawRow) -> bool:
     fields = raw.fields
-    return (
-        fields["activity_type"] == "MoneyMovement"
-        and fields["activity_sub_type"] == "EFT"
-        and parse_number(fields["net_cash_amount"]) > 0
-    )
+    kind = (fields["activity_type"], fields["activity_sub_type"])
+    return kind in _DEPOSIT_TYPES and parse_number(fields["net_cash_amount"]) > 0
 
 
 def _classify(raw: RawRow) -> str:
@@ -81,14 +86,12 @@ def _classify(raw: RawRow) -> str:
         return "buy"
     if kind == "Trade" and sub == "SELL":
         return "sale"
-    if kind == "MoneyMovement" and sub == "EFT":
-        cash = parse_number(fields["net_cash_amount"])
-        if cash > 0:
-            return "deposit"
-        if cash < 0:
-            raise Refusal("withdrawal", {"row": raw.line}, "No withdrawal.")
-        # A transfer of nothing is neither a deposit nor a withdrawal. The spec lists no third case.
-    elif kind == "Dividend" and sub == "-":
+    if is_deposit(raw):
+        return "deposit"
+    if kind == "MoneyMovement" and sub == "EFT" and parse_number(fields["net_cash_amount"]) < 0:
+        return "withdrawal"
+    # An E_TRFIN or CASHBACK row without positive cash, or an EFT of nothing, is a type refusal.
+    if kind == "Dividend" and sub == "-":
         if not fields["symbol"]:
             raise Refusal("dividend-symbol", {"row": raw.line}, "Dividend with no symbol.")
         return "dividend"

@@ -1,9 +1,12 @@
 """Hypothesis draws a ledger. The harness writes it as a case folder.
 
-One to five symbols, sometimes the comparison fund itself. Deposits, buys, sales no larger than
-the shares held, dividends, and interest. The fund has distributions, and a close on every date
-the ledger needs. When the ledger has deposits, purchases never take cash below zero. Some share
-counts and prices are chosen so a lot's value lands on a half cent: random prices almost never do.
+One to five symbols, sometimes the comparison fund itself. Deposits (EFT, Interac e-Transfer in,
+and cashback), buys, sales no larger than the shares held, dividends, interest, and withdrawals.
+The fund has distributions, and a close on every date the ledger needs. When the ledger has
+deposits, purchases and withdrawals never take cash below zero. A ledger without deposits has no
+withdrawal. Some withdrawals take all the cash they can, so a contribution path can come up short.
+Some share counts and prices are chosen so a lot's value lands on a half cent: random prices
+almost never do.
 
 Nothing here is an expected cent. The two engines have to agree, and the invariant sentences
 check the report.
@@ -28,6 +31,8 @@ HEADER = (
 )
 # 1, 2, 5, and 10 divide $0.005 into at most four decimal places, so a lot can sit on a half cent.
 HALF_CENT_SHARES = (1, 2, 5, 10)
+# EFT in, Interac e-Transfer in, and cashback. All three are contributions.
+DEPOSIT_KINDS = ("deposit", "transfer", "cashback")
 START = date(2024, 1, 8)
 
 
@@ -69,7 +74,7 @@ def whole_cents(amount: Decimal) -> bool:
 class Row:
     day: int
     time: str
-    kind: str  # deposit, buy, sell, dividend, interest, tax
+    kind: str  # deposit, transfer, cashback, withdrawal, buy, sell, dividend, interest, tax
     symbol: str
     shares: Decimal
     price: Decimal
@@ -102,11 +107,13 @@ class Drawn:
     single_contribution: bool
     flat_fund: bool
     twin_symbol: str | None
+    # The day and dollars of a withdrawal the withdrawal sentences add. None without deposits.
+    extra_withdrawal: tuple[int, Decimal] | None = None
 
 
-def _walk(draw: st.DrawFn, count: int, *, flat: bool) -> tuple[Decimal, ...]:
+def _walk(draw: st.DrawFn, count: int, *, flat: bool, falling: bool = False) -> tuple[Decimal, ...]:
     """Closes in cents. A step is at most 10 percent, so a 7-day move is not a price-jump warning.
-    The warning fires above 20 percent."""
+    The warning fires above 20 percent. `falling` never steps up."""
     cents = draw(st.integers(1_000, 5_000))
     prices: list[Decimal] = []
     for _ in range(count):
@@ -114,7 +121,8 @@ def _walk(draw: st.DrawFn, count: int, *, flat: bool) -> tuple[Decimal, ...]:
         if flat:
             continue
         room = max(1, cents // 10)
-        cents = min(20_000, max(1_000, cents + draw(st.integers(-room, room))))
+        step = draw(st.integers(-room, 0 if falling else room))
+        cents = min(20_000, max(1_000, cents + step))
     return tuple(prices)
 
 
@@ -156,11 +164,16 @@ def draw_book(
     deposits: bool,
     later_buy: bool,
     half: bool,
+    second_deposit: bool = False,
+    falling: bool = False,
 ) -> Drawn:
     """The ordinary ledger. `flat` freezes the fund and pays nothing. `half` puts one unsold lot
-    on a half-cent close. `deposits` makes that one deposit the only contribution."""
+    on a half-cent close. `deposits` makes that one deposit the only contribution, unless
+    `second_deposit` adds an e-Transfer or cashback later. A ledger with deposits may withdraw.
+    `falling` only lets the fund go down, sells every share on day 3, and withdraws all the cash
+    on a later day, so a contribution path can come up short."""
     count = len(days)
-    fund_prices = _walk(draw, count, flat=flat)
+    fund_prices = _walk(draw, count, flat=flat, falling=falling)
     symbol_count = draw(st.integers(1, 4 if half else 5))
     symbols = [f"S{index}" for index in range(1, symbol_count + 1)]
     if draw(st.booleans()):
@@ -202,7 +215,8 @@ def draw_book(
     held[right_symbol] += right_shares
 
     # A sale no larger than the shares held. The half-cent lot is not sold, so its value stays
-    # shares times the as-of close.
+    # shares times the as-of close. Under a falling fund every share is sold, so the account has
+    # more cash than the contribution paths have fund.
     sale_symbol = None
     for symbol in symbols:
         if half and symbol == "S1":
@@ -210,7 +224,12 @@ def draw_book(
         if held[symbol] >= 2:
             sale_symbol = symbol
             break
-    if sale_symbol is not None:
+    if falling:
+        for symbol in symbols:
+            if held[symbol] > 0:
+                rows.append(_sell(3, symbol, held[symbol], price_of(symbol, 3)))
+                held[symbol] = Decimal(0)
+    elif sale_symbol is not None:
         sold = Decimal(draw(st.integers(1, int(held[sale_symbol]))))
         rows.append(_sell(3, sale_symbol, sold, price_of(sale_symbol, 3)))
         held[sale_symbol] -= sold
@@ -232,7 +251,11 @@ def draw_book(
     if deposits:
         cost = sum((-row.cash for row in rows if row.kind == "buy"), Decimal(0))
         deposit = cost + Decimal(50)
-        rows.insert(0, _cash_row(0, "", "deposit", "", deposit))
+        rows.insert(0, _cash_row(0, "", draw(st.sampled_from(DEPOSIT_KINDS)), "", deposit))
+    if deposits and second_deposit:
+        kind = draw(st.sampled_from(("transfer", "cashback")))
+        amount = Decimal(draw(st.integers(1, 30)))
+        rows.append(_cash_row(draw(st.integers(1, 6)), "09:00:00", kind, "", amount))
 
     distribution_day = None if flat else 5
     distribution = None if flat else Decimal("0.50")
@@ -244,6 +267,19 @@ def draw_book(
         distribution,
         tuple(rows),
     )
+    extra_withdrawal = None
+    if deposits:
+        if second_deposit or draw(st.booleans()):
+            day = draw(st.integers(3 if falling else 1, ledger.as_of))
+            room = withdrawal_room(ledger, day)
+            all_of_it = falling or draw(st.booleans())
+            amount = room if all_of_it else min(room, Decimal(draw(st.integers(1, 50))))
+            if amount > 0:
+                ledger = add_withdrawal(ledger, day, amount)
+        day = draw(st.integers(1, ledger.as_of))
+        amount = min(withdrawal_room(ledger, day), Decimal(draw(st.integers(1, 50))))
+        if amount > 0:
+            extra_withdrawal = (day, amount)
     split_index = next(index for index, row in enumerate(ledger.rows) if row.kind == "buy")
     if ledger.rows[split_index].shares < 2:
         split_at = None
@@ -259,9 +295,10 @@ def draw_book(
         ledger=ledger,
         split_index=split_at,
         swap=(first, second),
-        single_contribution=deposits,
+        single_contribution=deposits and not second_deposit,
         flat_fund=flat,
         twin_symbol=None,
+        extra_withdrawal=extra_withdrawal,
     )
 
 
@@ -294,9 +331,21 @@ def ledgers(draw: st.DrawFn) -> Drawn:
     """The Checks strategy. Each kind is a shape one of the sentences talks about, and every kind
     is something both engines have to agree on."""
     days = trading_days(8)
-    kind = draw(st.sampled_from(("moving", "moving", "flat", "single", "twin", "half")))
+    kinds = ("moving", "moving", "flat", "single", "twin", "half", "withdrawing")
+    kind = draw(st.sampled_from(kinds))
     if kind == "twin":
         return draw_twin(draw, days)
+    if kind == "withdrawing":
+        return draw_book(
+            draw,
+            days,
+            flat=False,
+            deposits=True,
+            later_buy=True,
+            half=False,
+            second_deposit=True,
+            falling=draw(st.booleans()),
+        )
     if kind == "half":
         return draw_book(draw, days, flat=False, deposits=True, later_buy=False, half=True)
     if kind == "flat":
@@ -339,10 +388,27 @@ def add_cash_row(ledger: Ledger, kind: str, amount: Decimal) -> Ledger:
     return replace(ledger, rows=ledger.rows + (row,))
 
 
+def withdrawal_room(ledger: Ledger, day: int) -> Decimal:
+    """The most a withdrawal on `day` can take with every end of day from then on still zero or
+    more."""
+    ends = [
+        sum((row.cash for row in ledger.rows if row.day <= index), Decimal(0))
+        for index in range(day, len(ledger.days))
+    ]
+    return max(Decimal(0), min(ends))
+
+
+def add_withdrawal(ledger: Ledger, day: int, amount: Decimal) -> Ledger:
+    """A withdrawal of `amount` dollars on `day`, after that day's buys, sale, dividend, and
+    interest."""
+    row = _cash_row(day, "14:00:00", "withdrawal", "", -amount)
+    return replace(ledger, rows=ledger.rows + (row,))
+
+
 def end_of_day_cash_stays_non_negative(ledger: Ledger) -> bool:
     """The deposit rule: when the file has a deposit, the running sum is zero or more at the end
     of every day. A file with no deposit does not have that rule."""
-    if not any(row.kind == "deposit" for row in ledger.rows):
+    if not any(row.kind in DEPOSIT_KINDS for row in ledger.rows):
         return True
     ordered = sorted(
         enumerate(ledger.rows),
@@ -390,6 +456,9 @@ def _activities(ledger: Ledger) -> str:
 def _activity(ledger: Ledger, row: Row) -> str:
     kind = {
         "deposit": ("MoneyMovement", "EFT"),
+        "transfer": ("MoneyMovement", "E_TRFIN"),
+        "cashback": ("BonusPayment", "CASHBACK"),
+        "withdrawal": ("MoneyMovement", "EFT"),
         "buy": ("Trade", "BUY"),
         "sell": ("Trade", "SELL"),
         "dividend": ("Dividend", "-"),
@@ -403,7 +472,7 @@ def _activity(ledger: Ledger, row: Row) -> str:
         quantity = plain(row.shares)
         price = plain(row.price)
         commission = "0"
-    elif row.kind == "dividend":
+    elif row.kind in ("dividend", "transfer", "cashback", "withdrawal"):
         # The quantity column copies the cash and is ignored.
         quantity = plain(row.cash)
     fields = [

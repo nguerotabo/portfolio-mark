@@ -8,11 +8,15 @@ from ledgers import (
     HALF_CENT_SHARES,
     Ledger,
     Row,
+    add_withdrawal,
+    end_of_day_cash_stays_non_negative,
     half_cent_close,
     plain,
+    render,
     split_buy,
     trading_days,
     whole_cents,
+    withdrawal_room,
 )
 
 
@@ -40,3 +44,31 @@ def test_splitting_a_buy_keeps_the_shares_the_price_and_the_cash() -> None:
     assert {row.price for row in split.rows} == {Decimal("10.50")}
     assert {row.day for row in split.rows} == {0}
     assert sum(row.cash for row in split.rows) == buy.cash
+
+
+def _cash_ledger() -> Ledger:
+    days = trading_days(4)
+    rows = (
+        Row(0, "", "transfer", "", Decimal(0), Decimal(0), Decimal("100")),
+        Row(1, "10:00:00", "buy", "S1", Decimal(6), Decimal("10"), Decimal("-60")),
+        Row(2, "09:00:00", "cashback", "", Decimal(0), Decimal(0), Decimal("5")),
+        Row(3, "10:00:00", "buy", "S1", Decimal(3), Decimal("10"), Decimal("-30")),
+    )
+    closes = (("FUND", tuple(Decimal("10") for _ in days)),)
+    return Ledger(days, 3, closes, None, None, rows)
+
+
+def test_withdrawal_room_keeps_every_later_end_of_day_at_zero_or_more() -> None:
+    ledger = _cash_ledger()
+    # Ends of day: 100, 40, 45, 15. From day 1 on, the lowest is 15.
+    assert withdrawal_room(ledger, 1) == Decimal("15")
+    assert withdrawal_room(ledger, 3) == Decimal("15")
+    assert end_of_day_cash_stays_non_negative(add_withdrawal(ledger, 1, Decimal("15")))
+    assert not end_of_day_cash_stays_non_negative(add_withdrawal(ledger, 1, Decimal("16")))
+
+
+def test_e_transfers_cashback_and_withdrawals_render_as_the_export_does() -> None:
+    lines = render(add_withdrawal(_cash_ledger(), 3, Decimal("7.5")))["activities.csv"].splitlines()
+    assert ",MoneyMovement,E_TRFIN,,,,,CAD,100,,,100" in lines[1]
+    assert ",BonusPayment,CASHBACK,,,,,CAD,5,,,5" in lines[3]
+    assert lines[5].endswith(",14:00:00,,DEMO,,MoneyMovement,EFT,,,,,CAD,-7.5,,,-7.5")

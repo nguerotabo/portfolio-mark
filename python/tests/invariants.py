@@ -136,3 +136,34 @@ def interest_or_tax_moves_every_path_by_the_same_cents(
                 _sentence(interest_or_tax_moves_every_path_by_the_same_cents),
                 f"step {name} changed from {before['steps'][name]} to {after['steps'][name]}",
             )
+
+
+def withdrawal_moves_account_and_benchmark_by_the_same_cents_and_no_pick(
+    before: dict[str, Any], after: dict[str, Any], cents: int
+) -> None:
+    """Adding a withdrawal moves your account and the benchmark by the same cents, and no pick."""
+    for name in ("benchmark", "account"):
+        moved = after["paths"][name] - before["paths"][name]
+        if moved != cents:
+            raise InvariantBreak(
+                _sentence(withdrawal_moves_account_and_benchmark_by_the_same_cents_and_no_pick),
+                f"{name} moved {moved} cents, and the withdrawal is {cents}",
+            )
+    before_impacts = {pick["symbol"]: pick["impact"] for pick in before["picks"]}
+    after_impacts = {pick["symbol"]: pick["impact"] for pick in after["picks"]}
+    if before_impacts != after_impacts:
+        raise InvariantBreak(
+            _sentence(withdrawal_moves_account_and_benchmark_by_the_same_cents_and_no_pick),
+            f"impacts changed from {before_impacts} to {after_impacts}",
+        )
+
+
+def flat_fund_withdrawal_moves_no_step(before: dict[str, Any], after: dict[str, Any]) -> None:
+    """With a fund whose close never changes and that pays nothing, a withdrawal that no
+    contribution path is short on moves no step."""
+    for name in STEPS:
+        if after["steps"][name] != before["steps"][name]:
+            raise InvariantBreak(
+                _sentence(flat_fund_withdrawal_moves_no_step),
+                f"step {name} changed from {before['steps'][name]} to {after['steps'][name]}",
+            )

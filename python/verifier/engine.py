@@ -58,6 +58,34 @@ class Lot:
         return held
 
 
+@dataclass
+class Withdrawal:
+    """One withdrawal's fund sale on the contribution paths."""
+
+    day: date  # the row's date, which a shortfall warning names
+    fill_date: date
+    close: Fraction
+    dollars: Fraction
+    short_on_your_dates: bool
+
+
+def sell_fund(lots: list[Lot], wanted: Fraction, close: Fraction, fill_date: date) -> bool:
+    """Sell `wanted` fund shares at `close`, the same fraction from every lot, taking effect on
+    `fill_date`. Proceeds stay inside each lot. When the lots hold fewer shares, sell them all and
+    return False."""
+    held = sum((lot.shares for lot in lots), Fraction(0))
+    enough = wanted <= held
+    if not held:
+        return enough
+    fraction = wanted / held if enough else Fraction(1)
+    for lot in lots:
+        sold = lot.shares * fraction
+        lot.proceeds += sold * close
+        lot.shares -= sold
+        lot.sales.append((fill_date, fraction))
+    return enough
+
+
 class Replay:
     def __init__(
         self,
@@ -85,6 +113,8 @@ class Replay:
         self.interest_and_tax = 0
         self.deposited = 0
         self.spent = 0
+        self.withdrawn = 0
+        self.withdrawals: list[Withdrawal] = []
 
     # --- market lookups ---
 
@@ -125,6 +155,8 @@ class Replay:
         elif act.kind == "deposit":
             self.deposited += act.cash
             self._contribute(act.day, Fraction(act.cash, 100))
+        elif act.kind == "withdrawal":
+            self._withdraw(act)
         elif act.kind == "dividend":
             self.dividends[act.symbol] = self.dividends.get(act.symbol, 0) + act.cash
         else:  # interest and tax land on every path, named symbol or not
@@ -136,6 +168,15 @@ class Replay:
             self.first_fill = (fill_date, close)
         self.contributions.append(amount)
         self.day_by_day.append(Lot(amount / close, fill_date, amount / close))
+
+    def _withdraw(self, act: Activity) -> None:
+        # Your account and the benchmark only lose the cash. Fund on your dates also sells now, from
+        # the lots it holds so far. All on day one sells in report(), once every lot is known.
+        fill_date, close = self.fill(self.fund, act.day)
+        dollars = Fraction(-act.cash, 100)
+        self.withdrawn += -act.cash
+        enough = sell_fund(self.day_by_day, dollars / close, close, fill_date)
+        self.withdrawals.append(Withdrawal(act.day, fill_date, close, dollars, not enough))
 
     def _buy(self, act: Activity) -> None:
         spent = Fraction(-act.cash, 100)
@@ -222,22 +263,33 @@ class Replay:
 
         day_by_day = sum(cents(self._fund_lot_value(lot)) for lot in self.day_by_day)
         all_on_day_one = 0
+        shortfalls = []
         if self.first_fill is not None:
             first_date, first_close = self.first_fill
-            for amount in self.contributions:
-                shares = amount / first_close
-                all_on_day_one += cents(self._fund_lot_value(Lot(shares, first_date, shares)))
+            # Every lot was bought on the first contribution date, so each withdrawal sells from all
+            # of them, even the lots of contributions that came after it.
+            day_one = [
+                Lot(a / first_close, first_date, a / first_close) for a in self.contributions
+            ]
+            for withdrawal in self.withdrawals:
+                wanted = withdrawal.dollars / withdrawal.close
+                if not sell_fund(day_one, wanted, withdrawal.close, withdrawal.fill_date):
+                    shortfalls.append(shortfall_warning(withdrawal.day, "allOnDayOne"))
+                if withdrawal.short_on_your_dates:
+                    shortfalls.append(shortfall_warning(withdrawal.day, "fundOnYourDates"))
+            all_on_day_one = sum(cents(self._fund_lot_value(lot)) for lot in day_one)
 
         # Cash outside any lot. With deposits, the unspent deposits stay cash on your account and on
         # the benchmark. Without, every purchase is its own contribution, so that cash nets to zero.
+        # Interest, tax, and withdrawals are the same cash on every path.
         unspent = self.deposited - self.spent if self.has_deposit else 0
-        cash_and_tax = self.interest_and_tax
+        every_path = self.interest_and_tax - self.withdrawn
         total_dividends = sum(self.dividends.values())
 
-        all_on_day_one += cash_and_tax
-        day_by_day += cash_and_tax
-        benchmark = bench_total + unspent + cash_and_tax
-        account = account_total + unspent + cash_and_tax + total_dividends
+        all_on_day_one += every_path
+        day_by_day += every_path
+        benchmark = bench_total + unspent + every_path
+        account = account_total + unspent + every_path + total_dividends
 
         when_money_arrived = day_by_day - all_on_day_one
         cash_and_sales = benchmark - day_by_day
@@ -270,7 +322,18 @@ class Replay:
             "picks": picks,
             "bestPick": best["symbol"] if best else None,
             "largestDrag": drag["symbol"] if drag else None,
+            "shortfalls": shortfalls,
         }
+
+
+def shortfall_warning(day: date, path: str) -> dict[str, Any]:
+    name = "All on day one" if path == "allOnDayOne" else "Fund on your dates"
+    day_text = day.isoformat()
+    return {
+        "code": "withdrawal-shortfall",
+        "fields": {"date": day_text, "path": path},
+        "message": f"{name} held fewer fund shares than the withdrawal on {day_text} needed.",
+    }
 
 
 def price_warnings(prices: PriceBook) -> list[dict[str, Any]]:
@@ -342,6 +405,8 @@ def _walk(case_dir: str) -> dict[str, Any]:
             raise Refusal("account", {"row": raw.line}, "Second account present.")
 
         act = normalize(raw)
+        if act.kind == "withdrawal" and not has_deposit:
+            raise Refusal("withdrawal", {"row": raw.line}, "Withdrawal in a file with no deposits.")
         running += act.cash
 
         if replay is not None:
@@ -361,8 +426,9 @@ def _walk(case_dir: str) -> dict[str, Any]:
     if replay is None:
         return {"activities": rows, "warnings": warnings}
     report = replay.report()
+    shortfalls = report.pop("shortfalls")
     report["activities"] = rows
-    report["warnings"] = warnings
+    report["warnings"] = warnings + shortfalls
     return report
 
 
