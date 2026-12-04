@@ -1,0 +1,44 @@
+{
+  "asOf": "2026-06-22",
+  "fund": "FUND",
+  "paths": {
+    "allOnDayOne": 95000,
+    "fundOnYourDates": 95000,
+    "benchmark": 70000,
+    "account": 70000
+  },
+  "steps": {
+    "whenMoneyArrived": 0,
+    "cashAndSales": -25000,
+    "stockSelection": 0
+  },
+  "headline": -25000,
+  "picks": [],
+  "bestPick": null,
+  "largestDrag": null,
+  "activities": [
+    {
+      "date": "2026-06-01",
+      "time": null,
+      "type": "deposit",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": "1000.0000",
+      "unitPrice": null,
+      "cash": 100000,
+      "sourceRow": 2
+    },
+    {
+      "date": "2026-06-14",
+      "time": null,
+      "type": "withdrawal",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": "-300.0000",
+      "unitPrice": null,
+      "cash": -30000,
+      "sourceRow": 3
+    }
+  ],
+  "warnings": []
+}
