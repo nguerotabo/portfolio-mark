@@ -15,6 +15,10 @@ const FROM_THE_START =
   "Export your activities from the day the account opened, and upload that file.";
 const UNCHANGED =
   "Upload the activities export exactly as Wealthsimple wrote it.";
+const PLANS: Record<string, string> = {
+  allOnDayOne: "All on day one",
+  fundOnYourDates: "Fund on your dates",
+};
 
 const HELP: Record<string, (fields: Fields) => Help> = {
   account: ({ row }) => ({
@@ -75,12 +79,16 @@ const HELP: Record<string, (fields: Fields) => Help> = {
   type: ({ row, subType, type }) => ({
     explain: `Line ${row} is a ${type} row with the sub-type ${subType === "" ? "(blank)" : subType}.`,
     title: "A kind of row this version cannot read yet",
-    todo: "This version reads buys, sales, EFT deposits, dividends, interest, and non-resident tax.",
+    todo: "This version reads buys, sales, deposits by EFT, Interac e-Transfer, or cashback, EFT withdrawals, dividends, interest, and non-resident tax. An e-Transfer or cashback row is read only when it brings money in.",
   }),
   withdrawal: ({ row }) => ({
-    explain: `Line ${row} takes money out of the account.`,
-    title: "Withdrawals are not supported yet",
-    todo: "This version cannot compare an account that had money taken out.",
+    explain: `Line ${row} takes money out of the account, but the file has no deposits, so nothing in it shows where that money came from.`,
+    title: "A withdrawal in a file with no deposits",
+    todo: FROM_THE_START,
+  }),
+  "withdrawal-shortfall": ({ date, path }) => ({
+    explain: `On ${date}, the withdrawal was more than the fund in the "${PLANS[String(path)] ?? path}" plan was worth. That plan sold all of its fund, and the rest still came out of its cash, so its line can end below zero. Your account had the money, so your file is fine. The comparison still ran.`,
+    title: "A withdrawal was larger than a fund plan held",
   }),
 };
 
@@ -91,6 +99,7 @@ const LABELS: Record<string, string> = {
   date: "Date",
   gap: "Gap",
   lastActivity: "Last activity",
+  path: "Plan",
   previousDate: "Previous close",
   ratio: "Ratio",
   row: "Line in your CSV",
