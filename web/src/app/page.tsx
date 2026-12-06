@@ -1,7 +1,7 @@
 "use client";
 
 import type { Compared, Failure, Fixture, Uploaded } from "../api";
-import { Failed, Refused, SplitRefusals } from "../notices";
+import { AccountChoice, Failed, Refused, SplitRefusals } from "../notices";
 import { isRefusal, type Report } from "../report";
 import { ReadSummary, ReportView, SavedReport } from "../report-view";
 import {
@@ -80,6 +80,26 @@ export default function Page() {
     }
   }
 
+  async function chooseAccount(account: string) {
+    if (uploaded === null || busy !== null) {
+      return;
+    }
+    setCompared(null);
+    setFailure(null);
+    setBusy({ at: "upload", text: `Reading account ${account} with Java…` });
+    const body = await send<Uploaded>("/api/account", {
+      body: JSON.stringify({ account, caseId: uploaded.caseId }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    setBusy(null);
+    if ("problem" in body) {
+      setFailure({ at: "upload", failure: body });
+    } else {
+      setUploaded(body);
+    }
+  }
+
   function drop(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault();
     setDragging(false);
@@ -113,6 +133,15 @@ export default function Page() {
   const read =
     uploaded !== null && !isRefusal(uploaded.report) ? uploaded.report : null;
   const lastActivity = read?.activities.at(-1)?.date;
+  const accounts = uploaded === null ? null : accountsIn(uploaded);
+  const choice = accounts && uploaded !== null && (
+    <AccountChoice
+      accounts={accounts}
+      chosen={uploaded.account ?? null}
+      disabled={busy !== null}
+      onChoose={chooseAccount}
+    />
+  );
   const fallback = failure?.failure.fallback;
   const failedAt = (stage: Stage) =>
     failure?.at === stage ? <Failed failure={failure.failure} /> : null;
@@ -205,24 +234,30 @@ export default function Page() {
                     Choose your activities CSV, or drop it here
                   </span>
                   <span className="small muted">
-                    Wealthsimple&apos;s activities export for one account. The
-                    file is copied to a temporary folder on the computer running
-                    this page. Only its stock symbols leave it, to download
-                    prices.
+                    Wealthsimple&apos;s activities export, for one account or
+                    several. The file is copied to a temporary folder on the
+                    computer running this page. Only its stock symbols leave it,
+                    to download prices.
                   </span>
                 </>
               ) : (
                 <span>
-                  Using <strong>{uploaded.fileName}</strong>.{" "}
-                  <span className="link">Choose another file</span>
+                  Using <strong>{uploaded.fileName}</strong>
+                  {uploaded.account === undefined ? null : (
+                    <>
+                      , account <strong>{uploaded.account}</strong>
+                    </>
+                  )}
+                  . <span className="link">Choose another file</span>
                 </span>
               )}
             </label>
             {busyAt("upload")}
             {failedAt("upload")}
             {uploaded !== null && isRefusal(uploaded.report) && (
-              <Refused notice={uploaded.report.error} />
+              <Refused notice={uploaded.report.error}>{choice}</Refused>
             )}
+            {read !== null && choice}
             {read !== null && <ReadSummary report={read} />}
           </Step>
 
@@ -293,6 +328,16 @@ export default function Page() {
       {result}
     </main>
   );
+}
+
+/** The accounts a person can pick from: an `account` refusal's list, or the list kept after a pick. */
+function accountsIn(uploaded: Uploaded): string[] | null {
+  const { report } = uploaded;
+  if (isRefusal(report) && report.error.code === "account") {
+    const listed = report.error.fields.accounts;
+    return Array.isArray(listed) ? listed : null;
+  }
+  return uploaded.accounts ?? null;
 }
 
 function Step({

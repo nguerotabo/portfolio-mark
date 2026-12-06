@@ -1,6 +1,6 @@
 import type { Failure, Split } from "./api";
 import type { Notice } from "./report";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 
 type Fields = Notice["fields"];
 
@@ -21,18 +21,18 @@ const PLANS: Record<string, string> = {
 };
 const WHY_TYPE: Record<string, string> = {
   BonusPayment:
-    "A bonus is read as money coming in, so one that takes money out, or that names a stock, cannot be read.",
+    "A bonus that names a stock pays in shares, not cash, and this version cannot replay that yet.",
   CorporateAction:
     "A corporate action, such as a consolidation or a split, changes how many shares you hold without a trade, and this version cannot replay that yet.",
   MoneyMovement:
-    "A money movement that names a stock moves shares, not cash, for example shares transferred in from another institution. One with no cash, or with cash going against its route, cannot be read either.",
+    "A money movement that names a stock moves shares, not cash, for example shares transferred in from another institution.",
 };
 
 const HELP: Record<string, (fields: Fields) => Help> = {
-  account: ({ row }) => ({
-    explain: `Line ${row} belongs to a different account than the first line, and one comparison reads one account.`,
+  account: ({ accounts, row }) => ({
+    explain: `Line ${row} belongs to a different account than the first line, and one comparison reads one account. The file holds ${Array.isArray(accounts) ? accounts.length : "several"} accounts.`,
     title: "The file holds more than one account",
-    todo: "Export one account and upload that file.",
+    todo: "Pick the account to compare. The other accounts' lines are skipped, and the line numbers stay your file's.",
   }),
   "as-of": ({ lastActivity }) => ({
     explain: `Your last activity is on ${lastActivity}, so nothing can be valued before then.`,
@@ -90,7 +90,7 @@ const HELP: Record<string, (fields: Fields) => Help> = {
     todo: `If all your activity is before ${date}, an as-of date before it avoids the split.`,
   }),
   type: ({ row, subType, type }) => ({
-    explain: `Line ${row} is a ${type === "" ? "(blank)" : type} row with the sub-type ${subType === "" ? "(blank)" : subType}. ${WHY_TYPE[String(type)] ?? "This version does not know that kind of row, or the row's cash goes the wrong way for its kind."}`,
+    explain: `Line ${row} is a ${type === "" ? "(blank)" : type} row with the sub-type ${subType === "" ? "(blank)" : subType}. ${WHY_TYPE[String(type)] ?? "This version does not know that kind of row."}`,
     title: "A kind of row this version cannot read yet",
     todo: "This version reads buys, sales, money moving in or out by any route (EFT, Interac e-Transfer, AFT, wire, or a transfer of cash), bonuses such as cashback, dividends, returns of capital, interest, tax, and fees. It cannot yet read a row that changes your shares without a trade, so a file holding one cannot be compared.",
   }),
@@ -106,6 +106,7 @@ const HELP: Record<string, (fields: Fields) => Help> = {
 };
 
 const LABELS: Record<string, string> = {
+  accounts: "Accounts in the file",
   asOf: "As-of date",
   column: "Column",
   currency: "Currency",
@@ -124,14 +125,51 @@ const LABELS: Record<string, string> = {
 };
 
 /** A refusal: its plain words, then the message and the fields Java gave, and nothing else. */
-export function Refused({ notice }: { notice: Notice }) {
+export function Refused({
+  children,
+  notice,
+}: {
+  children?: ReactNode;
+  notice: Notice;
+}) {
   const help = HELP[notice.code]?.(notice.fields);
   return (
     <section className="card alert" role="alert">
       <p className="kicker">Refused, so nothing was compared</p>
       <h2>{help?.title ?? notice.message}</h2>
       <Words help={help} notice={notice} />
+      {children}
     </section>
+  );
+}
+
+/** One button per account in the file. The chosen one is pressed. */
+export function AccountChoice({
+  accounts,
+  chosen,
+  disabled,
+  onChoose,
+}: {
+  accounts: string[];
+  chosen: string | null;
+  disabled: boolean;
+  onChoose: (account: string) => void;
+}) {
+  return (
+    <div aria-label="Account to compare" className="accounts" role="group">
+      <span className="small muted">Account to compare:</span>
+      {accounts.map((account) => (
+        <button
+          aria-pressed={account === chosen}
+          disabled={disabled}
+          key={account}
+          onClick={() => onChoose(account)}
+          type="button"
+        >
+          {account}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -219,12 +257,15 @@ function Fields({ fields }: { fields: Fields }) {
     <dl className="fields">
       {Object.keys(fields)
         .sort()
-        .map((name) => (
-          <Fragment key={name}>
-            <dt>{LABELS[name] ?? name}</dt>
-            <dd>{String(fields[name])}</dd>
-          </Fragment>
-        ))}
+        .map((name) => {
+          const value = fields[name];
+          return (
+            <Fragment key={name}>
+              <dt>{LABELS[name] ?? name}</dt>
+              <dd>{Array.isArray(value) ? value.join(", ") : String(value)}</dd>
+            </Fragment>
+          );
+        })}
     </dl>
   );
 }

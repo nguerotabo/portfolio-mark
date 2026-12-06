@@ -47,7 +47,10 @@ export type Split = {
   ticker: string;
 };
 
+/** `account` and `accounts` are set once a person has picked one account from a file that holds several. */
 export type Uploaded = {
+  account?: string;
+  accounts?: string[];
   caseId: string;
   fileName: string;
   report: Report;
