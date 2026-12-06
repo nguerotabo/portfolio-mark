@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "type",
+    "fields": { "type": "MoneyMovement", "subType": "E_TRFOUT", "row": 3 },
+    "message": "Unknown type MoneyMovement E_TRFOUT at row 3."
+  }
+}

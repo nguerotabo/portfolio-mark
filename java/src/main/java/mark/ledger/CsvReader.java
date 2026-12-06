@@ -7,11 +7,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
 
@@ -23,14 +25,20 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
    * Proves deposit-quantity, dividend-quantity, cash-check, same-second, refuse-column,
    * refuse-currency, refuse-account, refuse-type, refuse-withdrawal, refuse-cash,
    * refuse-cash-below-zero, refuse-as-of, refuse-dividend-symbol, withdrawal, deposit-sub-types,
-   * sale-quantity-sign, fractional-gap, fractional-shortfall, and unknown-type-blank-cash.
+   * sale-quantity-sign, fractional-gap, fractional-shortfall, unknown-type-blank-cash,
+   * export-formats, older-header, more-sub-types, refuse-cell, transfer-in-kind, and
+   * transfer-out-sign.
    */
   public static CsvReader read(Path activitiesCsv) {
     List<String> lines = readLines(activitiesCsv);
     if (lines.isEmpty()) {
       return missingColumn("effective_date");
     }
-    Map<String, Integer> columns = header(split(lines.get(0)));
+    Map<String, Integer> columns = header(split(withoutByteOrderMark(lines.get(0))));
+    String dateColumn = dateColumn(columns);
+    if (dateColumn == null) {
+      return missingColumn("effective_date");
+    }
     for (String name : requiredColumns()) {
       if (!columns.containsKey(name)) {
         return missingColumn(name);
@@ -38,10 +46,11 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     }
     List<ReadPiece> pieces = new ArrayList<>();
     for (int i = 1; i < lines.size(); i++) {
-      if (lines.get(i).isBlank()) {
+      List<String> cells = split(lines.get(i));
+      if (skipped(cells)) {
         continue;
       }
-      ReadPiece piece = readRow(columns, split(lines.get(i)), i + 1);
+      ReadPiece piece = readRow(columns, dateColumn, cells, i + 1);
       if (piece.error() != null) {
         return piece.error();
       }
@@ -65,128 +74,161 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
   }
 
   private static ReadPiece readRow(
-      Map<String, Integer> columns, List<String> cells, int sourceRow) {
+      Map<String, Integer> columns, String dateColumn, List<String> cells, int sourceRow) {
     String type = cell(columns, cells, "activity_type");
     String subType = cell(columns, cells, "activity_sub_type");
-    LocalDate date = LocalDate.parse(cell(columns, cells, "effective_date"));
-    LocalTime time = time(cell(columns, cells, "effective_time"));
     String symbol = emptyAsNull(cell(columns, cells, "symbol"));
+    RowKind kind = kind(type, subType);
+    boolean cashOnly = kind == RowKind.MONEY_MOVEMENT || kind == RowKind.BONUS;
+    if (kind == null || cashOnly && symbol != null) {
+      return bad(unknownType(type, subType, sourceRow));
+    }
+
+    LocalDate date = date(cell(columns, cells, dateColumn));
+    if (date == null) {
+      return bad(badCell(sourceRow, dateColumn));
+    }
+    String timeText = cell(columns, cells, "effective_time");
+    LocalTime time = time(timeText);
+    if (time == null && !timeText.isEmpty()) {
+      return bad(badCell(sourceRow, "effective_time"));
+    }
+    BigDecimal dollars = decimal(cell(columns, cells, "net_cash_amount"));
+    if (dollars == null || dollars.stripTrailingZeros().scale() > 2) {
+      return bad(badCell(sourceRow, "net_cash_amount"));
+    }
+    long cash = cents(dollars);
     String currency = cell(columns, cells, "currency");
     String accountId = cell(columns, cells, "account_id");
     String quantity = emptyAsNull(cell(columns, cells, "quantity"));
     String unitPrice = emptyAsNull(cell(columns, cells, "unit_price"));
-    if (!recognized(type, subType)) {
-      return bad(
-          new Error(
-              "type",
-              fields("type", type, "subType", subType, "row", sourceRow),
-              "Unknown type " + type + " " + subType + " at row " + sourceRow + "."));
-    }
-    BigDecimal dollars = new BigDecimal(cell(columns, cells, "net_cash_amount"));
-    long cash = cents(dollars);
 
-    if (type.equals("Trade") && subType.equals("BUY")) {
-      String shares = shareCount(quantity);
-      CsvReader gap =
-          cashGap(
-              dollars, shares, unitPrice, cell(columns, cells, "commission"), true, sourceRow);
-      if (gap != null) {
-        return bad((Error) gap);
+    switch (kind) {
+      case BUY, SELL -> {
+        boolean buy = kind == RowKind.BUY;
+        if (decimal(quantity) == null) {
+          return bad(badCell(sourceRow, "quantity"));
+        }
+        if (decimal(unitPrice) == null) {
+          return bad(badCell(sourceRow, "unit_price"));
+        }
+        String commissionText = cell(columns, cells, "commission");
+        if (!commissionText.isEmpty() && decimal(commissionText) == null) {
+          return bad(badCell(sourceRow, "commission"));
+        }
+        String shares = shareCount(quantity);
+        CsvReader gap = cashGap(dollars, shares, unitPrice, commissionText, buy, sourceRow);
+        if (gap != null) {
+          return bad((Error) gap);
+        }
+        Activity trade =
+            buy
+                ? new Buy(sourceRow, date, time, symbol, currency, shares, unitPrice, cash)
+                : new Sell(sourceRow, date, time, symbol, currency, shares, unitPrice, cash);
+        return ok(trade, accountId, currency, dollars, false);
       }
-      return ok(
-          new Buy(sourceRow, date, time, symbol, currency, shares, unitPrice, cash),
-          accountId,
-          currency,
-          dollars,
-          false);
-    }
-    if (type.equals("Trade") && subType.equals("SELL")) {
-      String shares = shareCount(quantity);
-      CsvReader gap =
-          cashGap(
-              dollars, shares, unitPrice, cell(columns, cells, "commission"), false, sourceRow);
-      if (gap != null) {
-        return bad((Error) gap);
+      case MONEY_MOVEMENT -> {
+        int sign = dollars.signum();
+        boolean against = subType.endsWith("IN") && sign < 0 || subType.endsWith("OUT") && sign > 0;
+        if (sign == 0 || against) {
+          return bad(unknownType(type, subType, sourceRow));
+        }
+        if (sign < 0) {
+          return ok(
+              new Withdrawal(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
+              accountId,
+              currency,
+              dollars,
+              false);
+        }
+        return ok(
+            new Deposit(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
+            accountId,
+            currency,
+            dollars,
+            true);
       }
-      return ok(
-          new Sell(sourceRow, date, time, symbol, currency, shares, unitPrice, cash),
-          accountId,
-          currency,
-          dollars,
-          false);
-    }
-    if (type.equals("MoneyMovement") && subType.equals("EFT") && dollars.signum() < 0) {
-      return ok(
-          new Withdrawal(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-          accountId,
-          currency,
-          dollars,
-          false);
-    }
-    boolean depositType =
-        type.equals("MoneyMovement") && (subType.equals("EFT") || subType.equals("E_TRFIN"))
-            || type.equals("BonusPayment") && subType.equals("CASHBACK");
-    if (depositType && dollars.signum() > 0) {
-      return ok(
-          new Deposit(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-          accountId,
-          currency,
-          dollars,
-          true);
-    }
-    if (type.equals("Dividend") && subType.equals("-")) {
-      if (symbol == null) {
-        return bad(
-            new Error(
-                "dividend-symbol",
-                fields("row", sourceRow),
-                "Dividend with no symbol at row " + sourceRow + "."));
+      case BONUS -> {
+        if (dollars.signum() <= 0) {
+          return bad(unknownType(type, subType, sourceRow));
+        }
+        return ok(
+            new Deposit(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
+            accountId,
+            currency,
+            dollars,
+            true);
       }
-      return ok(
-          new Dividend(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-          accountId,
-          currency,
-          dollars,
-          false);
+      case DIVIDEND -> {
+        if (symbol == null) {
+          return bad(
+              new Error(
+                  "dividend-symbol",
+                  fields("row", sourceRow),
+                  "Dividend with no symbol at row " + sourceRow + "."));
+        }
+        return ok(
+            new Dividend(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
+            accountId,
+            currency,
+            dollars,
+            false);
+      }
+      case INTEREST -> {
+        return ok(
+            new Interest(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
+            accountId,
+            currency,
+            dollars,
+            false);
+      }
+      case TAX -> {
+        return ok(
+            new Tax(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
+            accountId,
+            currency,
+            dollars,
+            false);
+      }
+      case FEE -> {
+        return ok(
+            new Fee(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
+            accountId,
+            currency,
+            dollars,
+            false);
+      }
     }
-    if (type.equals("Interest") && subType.equals("-")) {
-      return ok(
-          new Interest(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-          accountId,
-          currency,
-          dollars,
-          false);
-    }
-    if (type.equals("Tax") && subType.equals("NRT")) {
-      return ok(
-          new Tax(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-          accountId,
-          currency,
-          dollars,
-          false);
-    }
-    return bad(
-        new Error(
-            "type",
-            fields("type", type, "subType", subType, "row", sourceRow),
-            "Unknown type " + type + " " + subType + " at row " + sourceRow + "."));
+    throw new IllegalStateException("Unhandled kind " + kind);
   }
 
-  /** A trade's share count is the size of the printed quantity. A sale's minus is not part of it. */
+  /** How a row is read, from its type alone. Null when this version cannot read the row. */
+  private static RowKind kind(String type, String subType) {
+    return switch (type) {
+      case "Trade" ->
+          switch (subType) {
+            case "BUY" -> RowKind.BUY;
+            case "SELL" -> RowKind.SELL;
+            default -> null;
+          };
+      case "MoneyMovement" -> RowKind.MONEY_MOVEMENT;
+      case "BonusPayment" -> RowKind.BONUS;
+      case "Dividend", "ReturnOfCapital" -> RowKind.DIVIDEND;
+      case "Interest" -> RowKind.INTEREST;
+      case "Tax", "NonResidentTax" -> RowKind.TAX;
+      case "Fee", "Refund" -> RowKind.FEE;
+      default -> null;
+    };
+  }
+
+  /**
+   * A trade's share count is the size of the printed quantity. A sale's minus is not part of it.
+   */
   private static String shareCount(String quantity) {
     if (quantity != null && quantity.startsWith("-")) {
       return quantity.substring(1);
     }
     return quantity;
-  }
-
-  private static boolean recognized(String type, String subType) {
-    return type.equals("Trade") && (subType.equals("BUY") || subType.equals("SELL"))
-        || type.equals("MoneyMovement") && (subType.equals("EFT") || subType.equals("E_TRFIN"))
-        || type.equals("BonusPayment") && subType.equals("CASHBACK")
-        || type.equals("Dividend") && subType.equals("-")
-        || type.equals("Interest") && subType.equals("-")
-        || type.equals("Tax") && subType.equals("NRT");
   }
 
   private static ReadPiece ok(
@@ -196,6 +238,20 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
 
   private static ReadPiece bad(Error error) {
     return new ReadPiece(error, null, null, null, null, false);
+  }
+
+  private static Error unknownType(String type, String subType, int sourceRow) {
+    return new Error(
+        "type",
+        fields("type", type, "subType", subType, "row", sourceRow),
+        "Unknown type " + type + " " + subType + " at row " + sourceRow + ".");
+  }
+
+  private static Error badCell(int sourceRow, String column) {
+    return new Error(
+        "cell",
+        fields("row", sourceRow, "column", column),
+        "The " + column + " cell at row " + sourceRow + " is blank or unreadable.");
   }
 
   private static CsvReader ledger(List<ReadPiece> pieces) {
@@ -293,10 +349,40 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     return stripped;
   }
 
+  /** The spec's number: an optional minus, digits, and an optional point followed by digits. */
+  private static BigDecimal decimal(String text) {
+    if (text == null || !CellText.NUMBER.matcher(text).matches()) {
+      return null;
+    }
+    return new BigDecimal(text);
+  }
+
+  private static LocalDate date(String text) {
+    if (!CellText.DATE.matcher(text).matches()) {
+      return null;
+    }
+    try {
+      return LocalDate.parse(text);
+    } catch (DateTimeParseException ex) {
+      return null;
+    }
+  }
+
+  /** Null for a blank time, and for a time that is not HH:MM:SS or HH:MM. */
+  private static LocalTime time(String text) {
+    if (!CellText.TIME.matcher(text).matches()) {
+      return null;
+    }
+    try {
+      return LocalTime.parse(text);
+    } catch (DateTimeParseException ex) {
+      return null;
+    }
+  }
+
+  /** The columns a run reads that every export has. The date column is found on its own. */
   private static List<String> requiredColumns() {
     return List.of(
-        "effective_date",
-        "effective_time",
         "account_id",
         "activity_type",
         "activity_sub_type",
@@ -304,8 +390,34 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
         "currency",
         "quantity",
         "unit_price",
-        "commission",
         "net_cash_amount");
+  }
+
+  /** {@code effective_date}, or {@code transaction_date} in an older export. */
+  private static String dateColumn(Map<String, Integer> columns) {
+    for (String name : List.of("effective_date", "transaction_date")) {
+      if (columns.containsKey(name)) {
+        return name;
+      }
+    }
+    return null;
+  }
+
+  /** A blank line, a line of empty cells, and the export's closing "As of" line. */
+  private static boolean skipped(List<String> cells) {
+    if (cells.get(0).trim().startsWith("As of")) {
+      return true;
+    }
+    for (String cell : cells) {
+      if (!cell.isBlank()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static String withoutByteOrderMark(String line) {
+    return line.startsWith("\uFEFF") ? line.substring(1) : line;
   }
 
   private static Error missingColumn(String name) {
@@ -334,9 +446,10 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     return columns;
   }
 
+  /** The trimmed cell, or empty when the row is short or the file has no such column. */
   private static String cell(Map<String, Integer> columns, List<String> cells, String name) {
-    int index = columns.get(name);
-    if (index >= cells.size()) {
+    Integer index = columns.get(name);
+    if (index == null || index >= cells.size()) {
       return "";
     }
     return cells.get(index).trim();
@@ -344,10 +457,6 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
 
   private static String emptyAsNull(String text) {
     return text.isEmpty() ? null : text;
-  }
-
-  private static LocalTime time(String text) {
-    return text.isEmpty() ? null : LocalTime.parse(text);
   }
 
   private static long cents(BigDecimal dollars) {
@@ -385,6 +494,25 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     cells.add(current.toString());
     return cells;
   }
+}
+
+final class CellText {
+  static final Pattern NUMBER = Pattern.compile("-?\\d+(\\.\\d+)?");
+  static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+  static final Pattern TIME = Pattern.compile("\\d{2}:\\d{2}(:\\d{2})?");
+
+  private CellText() {}
+}
+
+enum RowKind {
+  BUY,
+  SELL,
+  MONEY_MOVEMENT,
+  BONUS,
+  DIVIDEND,
+  INTEREST,
+  TAX,
+  FEE
 }
 
 record ReadPiece(

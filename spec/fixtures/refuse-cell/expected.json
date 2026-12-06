@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "cell",
+    "fields": { "row": 3, "column": "unit_price" },
+    "message": "The unit_price cell at row 3 is blank or unreadable."
+  }
+}

@@ -9,6 +9,7 @@ import mark.ledger.Activity;
 import mark.ledger.Buy;
 import mark.ledger.CsvReader;
 import mark.ledger.Deposit;
+import mark.ledger.Fee;
 import mark.ledger.Interest;
 import mark.ledger.Tax;
 import mark.ledger.Withdrawal;
@@ -18,8 +19,8 @@ import mark.market.Market;
  * All on day one and fund on your dates. Each contribution is its own fund lot. Neither path sells
  * because a stock was sold. A withdrawal sells fund shares worth its dollars, the same fraction
  * from every lot the path holds, and the proceeds stay inside each lot. Each lot is paid the fund's
- * distributions inside its single rounding. Interest and tax are cash on both, and a withdrawal
- * takes its dollars out of that cash.
+ * distributions inside its single rounding. Interest, tax, and fees are cash on both, and a
+ * withdrawal takes its dollars out of that cash.
  *
  * <p>Proves walkthrough, weekend-deposit, as-of-input, buys-only, half-cent,
  * dividend-and-distribution, self-holding, withdrawal, withdrawal-weekend, withdrawal-shortfall,
@@ -140,6 +141,8 @@ public final class ContributionPaths {
         interestAndTax += interest.cash();
       } else if (activity instanceof Tax tax) {
         interestAndTax += tax.cash();
+      } else if (activity instanceof Fee fee) {
+        interestAndTax += fee.cash();
       }
     }
 

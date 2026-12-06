@@ -2,17 +2,37 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, time
 from fractions import Fraction
 from typing import Any
 
 from .errors import Refusal
-from .reader import RawRow, parse_date, parse_number
+from .reader import RawRow
 
 # 0.00005 x price + 0.00005 x shares + half a cent, all in dollars.
 _UNIT_TOLERANCE = Fraction(5, 100000)
 _HALF_CENT = Fraction(1, 200)
+
+# The spec's number, date, and time. Fraction and fromisoformat accept more than these.
+_NUMBER = re.compile(r"-?\d+(\.\d+)?")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_TIME = re.compile(r"\d{2}:\d{2}(:\d{2})?")
+
+# How a row reads, from its activity_type. A Trade also needs BUY or SELL.
+_KINDS = {
+    "BonusPayment": "bonus",
+    "Dividend": "dividend",
+    "Fee": "fee",
+    "Interest": "interest",
+    "MoneyMovement": "money",
+    "NonResidentTax": "tax",
+    "Refund": "fee",
+    "ReturnOfCapital": "dividend",
+    "Tax": "tax",
+}
+_TRADES = {"BUY": "buy", "SELL": "sale"}
 
 
 def dollars_json(amount: Fraction) -> int | str:
@@ -40,19 +60,24 @@ def dollars_json(amount: Fraction) -> int | str:
 class Activity:
     row: int
     day: date
-    time: str  # empty when the file has none
-    kind: str  # buy, sale, deposit, withdrawal, dividend, interest, tax
+    time: time | None
+    kind: str  # buy, sale, deposit, withdrawal, dividend, interest, tax, fee
     symbol: str  # empty on a pure cash row
     currency: str
+    account: str
     quantity: str | None
     unit_price: str | None
     cash: int  # signed whole cents
     shares: Fraction  # zero on every row that is not a trade
 
+    def sort_key(self) -> tuple[date, bool, time, int]:
+        # A row with no time sorts before every timed row on its date. Then file order.
+        return self.day, self.time is not None, self.time or time(), self.row
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "date": self.day.isoformat(),
-            "time": self.time or None,
+            "time": self.time.strftime("%H:%M:%S") if self.time else None,
             "type": self.kind,
             "symbol": self.symbol or None,
             "currency": self.currency,
@@ -63,65 +88,44 @@ class Activity:
         }
 
 
-def sort_key(raw: RawRow) -> tuple[date, str]:
-    # An empty time sorts before every timed row on its date. sorted() is stable, so rows with the
-    # same timestamp keep file order.
-    return parse_date(raw.fields["effective_date"]), raw.fields["effective_time"]
+def _bad_cell(raw: RawRow, column: str) -> Refusal:
+    return Refusal("cell", {"row": raw.line, "column": column}, f"Unreadable {column}.")
 
 
-def cash_cents(raw: RawRow) -> int:
-    cents = parse_number(raw.fields["net_cash_amount"]) * 100
-    if cents.denominator != 1:
-        raise ValueError(f"row {raw.line}: net_cash_amount is not whole cents")
-    return int(cents)
-
-
-# Money from outside the account. Each is a deposit only when its cash is positive.
-_DEPOSIT_TYPES = {
-    ("MoneyMovement", "EFT"),
-    ("MoneyMovement", "E_TRFIN"),
-    ("BonusPayment", "CASHBACK"),
-}
-
-
-def is_deposit(raw: RawRow) -> bool:
-    fields = raw.fields
-    kind = (fields["activity_type"], fields["activity_sub_type"])
-    return kind in _DEPOSIT_TYPES and parse_number(fields["net_cash_amount"]) > 0
-
-
-def _classify(raw: RawRow) -> str:
-    fields = raw.fields
-    kind, sub = fields["activity_type"], fields["activity_sub_type"]
-    if kind == "Trade" and sub == "BUY":
-        return "buy"
-    if kind == "Trade" and sub == "SELL":
-        return "sale"
-    if is_deposit(raw):
-        return "deposit"
-    if kind == "MoneyMovement" and sub == "EFT" and parse_number(fields["net_cash_amount"]) < 0:
-        return "withdrawal"
-    # An E_TRFIN or CASHBACK row without positive cash, or an EFT of nothing, is a type refusal.
-    if kind == "Dividend" and sub == "-":
-        if not fields["symbol"]:
-            raise Refusal("dividend-symbol", {"row": raw.line}, "Dividend with no symbol.")
-        return "dividend"
-    elif kind == "Interest" and sub == "-":
-        return "interest"
-    elif kind == "Tax" and sub == "NRT":
-        return "tax"
-    raise Refusal(
+def _unknown_type(raw: RawRow) -> Refusal:
+    kind, sub = raw.fields["activity_type"], raw.fields["activity_sub_type"]
+    return Refusal(
         "type",
         {"type": kind, "subType": sub, "row": raw.line},
         f"Unknown activity type {kind!r} with sub-type {sub!r}.",
     )
 
 
+def _number(text: str) -> Fraction | None:
+    return Fraction(text) if _NUMBER.fullmatch(text) else None
+
+
+def _date(text: str) -> date | None:
+    if not _DATE.fullmatch(text):
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _time(text: str) -> time | None:
+    if not _TIME.fullmatch(text):
+        return None
+    try:
+        return time.fromisoformat(text)
+    except ValueError:
+        return None
+
+
 def _check_trade_cash(
-    raw: RawRow, kind: str, shares: Fraction, price: Fraction, cents: int
+    raw: RawRow, kind: str, shares: Fraction, price: Fraction, commission: Fraction, cents: int
 ) -> None:
-    commission_text = raw.fields["commission"]
-    commission = parse_number(commission_text) if commission_text else Fraction(0)
     gross = shares * price
     expected = -(gross + commission) if kind == "buy" else gross - commission
     gap = abs(Fraction(cents, 100) - expected)
@@ -131,25 +135,69 @@ def _check_trade_cash(
 
 
 def normalize(raw: RawRow) -> Activity:
-    """Classify one row and apply its own reading rules. Account and currency are checked by the
+    """Apply one row's own reading rules, in the spec's order: its type, its cells, the sign its
+    type needs, a dividend's symbol, a trade's cash. Account and currency are checked by the
     caller, because the first row in sort order sets them."""
     fields = raw.fields
-    kind = _classify(raw)
-    cents = cash_cents(raw)
-    shares = Fraction(0)
+    activity_type, sub = fields["activity_type"], fields["activity_sub_type"]
+    symbol = fields["symbol"]
+    kind = _TRADES.get(sub) if activity_type == "Trade" else _KINDS.get(activity_type)
+    cash_only = kind in ("money", "bonus")
+    if kind is None or (cash_only and symbol):
+        raise _unknown_type(raw)
+
+    day = _date(fields["effective_date"])
+    if day is None:
+        raise _bad_cell(raw, raw.date_column)
+    clock = None
+    if fields["effective_time"]:
+        clock = _time(fields["effective_time"])
+        if clock is None:
+            raise _bad_cell(raw, "effective_time")
+    dollars = _number(fields["net_cash_amount"])
+    if dollars is None or (dollars * 100).denominator != 1:
+        raise _bad_cell(raw, "net_cash_amount")
+    cents = int(dollars * 100)
+
     quantity = fields["quantity"] or None
+    shares = Fraction(0)
     if kind in ("buy", "sale"):
+        size = _number(fields["quantity"])
+        if size is None:
+            raise _bad_cell(raw, "quantity")
+        price = _number(fields["unit_price"])
+        if price is None:
+            raise _bad_cell(raw, "unit_price")
+        commission = Fraction(0)
+        if fields["commission"]:
+            found = _number(fields["commission"])
+            if found is None:
+                raise _bad_cell(raw, "commission")
+            commission = found
         # A trade's share count is the printed size. The export prints a sale's quantity as -4.
         quantity = fields["quantity"].removeprefix("-")
-        shares = parse_number(quantity)
-        _check_trade_cash(raw, kind, shares, parse_number(fields["unit_price"]), cents)
+        shares = abs(size)
+        _check_trade_cash(raw, kind, shares, price, commission, cents)
+    elif kind == "money":
+        against = (sub.endswith("IN") and cents < 0) or (sub.endswith("OUT") and cents > 0)
+        if cents == 0 or against:
+            raise _unknown_type(raw)
+        kind = "deposit" if cents > 0 else "withdrawal"
+    elif kind == "bonus":
+        if cents <= 0:
+            raise _unknown_type(raw)
+        kind = "deposit"
+    elif kind == "dividend" and not symbol:
+        raise Refusal("dividend-symbol", {"row": raw.line}, "Dividend with no symbol.")
+
     return Activity(
         row=raw.line,
-        day=parse_date(fields["effective_date"]),
-        time=fields["effective_time"],
+        day=day,
+        time=clock,
         kind=kind,
-        symbol=fields["symbol"],
+        symbol=symbol,
         currency=fields["currency"],
+        account=fields["account_id"],
         quantity=quantity,
         unit_price=fields["unit_price"] or None,
         cash=cents,

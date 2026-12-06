@@ -201,10 +201,51 @@ final class CsvReaderTest {
     assertEquals("CASHBACK", cashback.fields().get("subType"));
   }
 
+  @Test
+  void anUnreadableCellRefusesAndNamesTheColumn() throws Exception {
+    assertCell("net_cash_amount", rows("2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,\"1,000.00\""));
+    assertCell("net_cash_amount", rows("2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,0.001"));
+    assertCell("effective_time", rows("2026-06-01,25:00,,DEMO,,Interest,-,,,,,CAD,,,,1"));
+    assertCell("commission", rows("2026-06-01,,,DEMO,,Trade,BUY,,,Stock A,,CAD,1,10,abc,-10"));
+    assertCell(
+        "transaction_date",
+        file(
+            "transaction_date,account_id,activity_type,activity_sub_type,symbol,currency,"
+                + "quantity,unit_price,net_cash_amount",
+            "2026-06-01 10:00:00,DEMO,Interest,-,,CAD,,,1"));
+  }
+
+  @Test
+  void anyMoneyMovementReadsByItsSignAndARefundIsAFee() throws Exception {
+    List<Activity> activities =
+        assertInstanceOf(
+                CsvReader.Success.class,
+                CsvReader.read(
+                    rows(
+                        "2026-06-01,,,DEMO,,MoneyMovement,,,,,,CAD,,,,5",
+                        "2026-06-02,,,DEMO,,MoneyMovement,WD,,,,,CAD,,,,-5",
+                        "2026-06-03,,,DEMO,,Refund,-,,,,,CAD,,,,1")))
+            .activities();
+    assertEquals(500L, assertInstanceOf(Deposit.class, activities.get(0)).cash());
+    assertEquals(-500L, assertInstanceOf(Withdrawal.class, activities.get(1)).cash());
+    assertEquals(100L, assertInstanceOf(Fee.class, activities.get(2)).cash());
+  }
+
+  private static void assertCell(String column, Path activities) {
+    CsvReader.Error error = assertInstanceOf(CsvReader.Error.class, CsvReader.read(activities));
+    assertEquals("cell", error.code());
+    assertEquals(column, error.fields().get("column"));
+    assertEquals(2, error.fields().get("row"));
+  }
+
   private static Path rows(String... rows) throws Exception {
+    return file(HEADER, rows);
+  }
+
+  private static Path file(String header, String... rows) throws Exception {
     Path file = Files.createTempFile("activities", ".csv");
     file.toFile().deleteOnExit();
-    Files.writeString(file, HEADER + "\n" + String.join("\n", rows) + "\n");
+    Files.writeString(file, header + "\n" + String.join("\n", rows) + "\n");
     return file;
   }
 
