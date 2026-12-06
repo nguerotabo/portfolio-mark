@@ -12,16 +12,20 @@ from datetime import date
 from fractions import Fraction
 from typing import Any
 
-from .activities import Activity, dollars_json, is_deposit, normalize, sort_key
+from .activities import Activity, dollars_json, normalize
 from .errors import Refusal
 from .reader import (
     PriceBook,
     RawRow,
     Run,
+    Split,
+    choose_account,
+    read_account,
     read_activities,
     read_distributions,
     read_prices,
     read_run,
+    read_splits,
 )
 
 WINDOW = 7  # days: the next close for a trade, the last close for a valuation
@@ -92,14 +96,18 @@ class Replay:
         run: Run,
         prices: PriceBook,
         distributions: dict[date, Fraction],
+        splits: list[Split],
         has_deposit: bool,
     ) -> None:
         self.run = run
         self.fund = run.fund
         self.as_of = run.as_of
         self.prices = prices
+        self.splits = splits
         self.distributions = sorted(
-            (ex_date, amount) for ex_date, amount in distributions.items() if ex_date <= run.as_of
+            (ex_date, amount / self.factor(run.fund, ex_date))
+            for ex_date, amount in distributions.items()
+            if ex_date <= run.as_of
         )
         self.has_deposit = has_deposit
         self._valuations: dict[str, Fraction] = {}
@@ -118,6 +126,15 @@ class Replay:
 
     # --- market lookups ---
 
+    def factor(self, symbol: str, day: date) -> Fraction:
+        """New shares per share held on `day`, counting the splits after it, up to the as-of
+        date. Shares times this, and closes divided by it, are on the as-of date's basis."""
+        result = Fraction(1)
+        for split in self.splits:
+            if split.symbol == symbol and day < split.day <= self.as_of:
+                result *= split.ratio()
+        return result
+
     def valuation(self, symbol: str) -> Fraction:
         """The close on the as-of date, or the last close in the 7 days before it."""
         if symbol not in self._valuations:
@@ -128,7 +145,7 @@ class Replay:
                     {"symbol": symbol, "date": self.as_of.isoformat()},
                     f"No close for {symbol} within {WINDOW} days of {self.as_of.isoformat()}.",
                 )
-            self._valuations[symbol] = found[1]
+            self._valuations[symbol] = found[1] / self.factor(symbol, found[0])
         return self._valuations[symbol]
 
     def fill(self, symbol: str, day: date) -> tuple[date, Fraction]:
@@ -143,7 +160,7 @@ class Replay:
             )
         if found[0] > self.as_of:
             return self.as_of, self.valuation(symbol)
-        return found
+        return found[0], found[1] / self.factor(symbol, found[0])
 
     # --- the walk ---
 
@@ -159,7 +176,9 @@ class Replay:
             self._withdraw(act)
         elif act.kind == "dividend":
             self.dividends[act.symbol] = self.dividends.get(act.symbol, 0) + act.cash
-        else:  # interest and tax land on every path, named symbol or not
+        elif act.kind == "split":
+            pass  # the factor already puts every share count on the as-of basis
+        else:  # interest, tax, and fees land on every path, named symbol or not
             self.interest_and_tax += act.cash
 
     def _contribute(self, day: date, amount: Fraction) -> None:
@@ -182,7 +201,8 @@ class Replay:
         spent = Fraction(-act.cash, 100)
         fill_date, close = self.fill(self.fund, act.day)
         self.spent += -act.cash
-        self.account_lots.setdefault(act.symbol, []).append(Lot(act.shares, act.day, act.shares))
+        shares = act.shares * self.factor(act.symbol, act.day)
+        self.account_lots.setdefault(act.symbol, []).append(Lot(shares, act.day, shares))
         fund_shares = spent / close
         self.bench_lots.setdefault(act.symbol, []).append(Lot(fund_shares, fill_date, fund_shares))
         if not self.has_deposit:
@@ -192,19 +212,20 @@ class Replay:
     def _sale(self, act: Activity) -> None:
         lots = self.account_lots.get(act.symbol, [])
         held = sum((lot.shares for lot in lots), Fraction(0))
-        if act.shares > held:
+        shares = act.shares * self.factor(act.symbol, act.day)
+        if shares > held:
             raise Refusal(
                 "oversell",
                 {"symbol": act.symbol, "date": act.day.isoformat()},
                 "Oversell identified.",
             )
-        fraction = act.shares / held if held else Fraction(0)
+        fraction = shares / held if held else Fraction(0)
         fill_date, close = self.fill(self.fund, act.day)
         proceeds = Fraction(act.cash, 100)
         for lot in lots:
             sold = lot.shares * fraction
-            if act.shares:
-                lot.proceeds += proceeds * sold / act.shares
+            if shares:
+                lot.proceeds += proceeds * sold / shares
             lot.shares -= sold
             lot.sales.append((act.day, fraction))
         for lot in self.bench_lots.get(act.symbol, []):
@@ -281,7 +302,7 @@ class Replay:
 
         # Cash outside any lot. With deposits, the unspent deposits stay cash on your account and on
         # the benchmark. Without, every purchase is its own contribution, so that cash nets to zero.
-        # Interest, tax, and withdrawals are the same cash on every path.
+        # Interest, tax, fees, and withdrawals are the same cash on every path.
         unspent = self.deposited - self.spent if self.has_deposit else 0
         every_path = self.interest_and_tax - self.withdrawn
         total_dividends = sum(self.dividends.values())
@@ -336,14 +357,20 @@ def shortfall_warning(day: date, path: str) -> dict[str, Any]:
     }
 
 
-def price_warnings(prices: PriceBook) -> list[dict[str, Any]]:
+def price_warnings(prices: PriceBook, splits: list[Split]) -> list[dict[str, Any]]:
     """A close more than 20% from the same symbol's previous close, when that close is at most 7
-    days earlier."""
+    days earlier. A split between the two closes is taken out of the previous one first."""
     warnings = []
     for symbol in sorted(prices.series):
         series = prices.series[symbol]
         for index in range(1, len(series.dates)):
             previous, current = series.closes[index - 1], series.closes[index]
+            for split in splits:
+                if (
+                    split.symbol == symbol
+                    and series.dates[index - 1] < split.day <= series.dates[index]
+                ):
+                    previous /= split.ratio()
             days = (series.dates[index] - series.dates[index - 1]).days
             if days <= WINDOW and previous != 0 and abs(current - previous) / previous > JUMP:
                 day = series.dates[index].isoformat()
@@ -367,64 +394,85 @@ def _check_end_of_day(day: date, running: int) -> None:
         )
 
 
+def _check_splits(activities: list[Activity], splits: list[Split]) -> None:
+    """The split rows of one symbol on one date are one split, and it must match one in
+    splits.csv: same symbol, within 7 days, the old count times the ratio within a share of the new
+    count."""
+    groups: dict[tuple[str, date], list[Activity]] = {}
+    for act in activities:
+        if act.kind == "split":
+            groups.setdefault((act.symbol, act.day), []).append(act)
+    for (symbol, day), rows in groups.items():
+        new = sum((row.shares for row in rows if row.shares > 0), Fraction(0))
+        old = -sum((row.shares for row in rows if row.shares < 0), Fraction(0))
+        matched = new > 0 and any(
+            split.symbol == symbol
+            and abs((split.day - day).days) <= WINDOW
+            and abs(old * split.ratio() - new) <= 1
+            for split in splits
+        )
+        if not matched or old == 0:
+            raise Refusal(
+                "unmatched-split",
+                {"symbol": symbol, "date": day.isoformat(), "row": rows[0].row},
+                f"The split of {symbol} on {day.isoformat()} matches no split in splits.csv.",
+            )
+
+
 def _walk(case_dir: str) -> dict[str, Any]:
     raws: list[RawRow] = read_activities(os.path.join(case_dir, "activities.csv"))
+    raws = choose_account(raws, read_account(os.path.join(case_dir, "account.json")))
     run = read_run(os.path.join(case_dir, "run.json"))
     prices = read_prices(os.path.join(case_dir, "prices.csv"))
+    splits = read_splits(os.path.join(case_dir, "splits.csv"))
 
-    ordered = sorted(raws, key=sort_key)
-    has_deposit = any(is_deposit(raw) for raw in ordered)
-    last_activity = sort_key(ordered[-1])[0] if ordered else None
+    # Each row's own reading rules come first, in file order, before any check across rows.
+    read = (normalize(raw) for raw in raws)
+    activities = sorted((act for act in read if act is not None), key=Activity.sort_key)
+    has_deposit = any(act.kind == "deposit" for act in activities)
+    last_activity = activities[-1].day if activities else None
 
-    replay = None
-    if run is not None:
-        by_symbol = read_distributions(os.path.join(case_dir, "distributions.csv"))
-        replay = Replay(run, prices, by_symbol.get(run.fund, {}), has_deposit)
-
-    activities: list[Activity] = []
-    account = currency = None
+    currency = None
     running = 0
     current_day = None
-    for raw in ordered:
-        day = sort_key(raw)[0]
-        if current_day is not None and day != current_day and has_deposit:
+    for act in activities:
+        if current_day is not None and act.day != current_day and has_deposit:
             _check_end_of_day(current_day, running)
-        current_day = day
+        current_day = act.day
 
-        # The first row in sort order sets the account and the currency.
-        row_currency, row_account = raw.fields["currency"], raw.fields["account_id"]
+        if act.kind == "withdrawal" and not has_deposit:
+            raise Refusal("withdrawal", {"row": act.row}, "Withdrawal in a file with no deposits.")
+        if act.kind == "split":
+            continue
+        # The first row in sort order sets the currency.
         if currency is None:
-            currency, account = row_currency, row_account
-        if row_currency != currency:
+            currency = act.currency
+        if act.currency != currency:
             raise Refusal(
                 "currency",
-                {"currency": row_currency, "row": raw.line},
+                {"currency": act.currency, "row": act.row},
                 "Second currency present.",
             )
-        if row_account != account:
-            raise Refusal("account", {"row": raw.line}, "Second account present.")
-
-        act = normalize(raw)
-        if act.kind == "withdrawal" and not has_deposit:
-            raise Refusal("withdrawal", {"row": raw.line}, "Withdrawal in a file with no deposits.")
         running += act.cash
-
-        if replay is not None:
-            if act.day > run.as_of:
-                raise Refusal(
-                    "as-of",
-                    {"asOf": run.as_of.isoformat(), "lastActivity": last_activity.isoformat()},
-                    "As of date is before last activity.",
-                )
-            replay.apply(act)
-        activities.append(act)
     if current_day is not None and has_deposit:
         _check_end_of_day(current_day, running)
 
-    warnings = price_warnings(prices)
     rows = [act.to_dict() for act in activities]
-    if replay is None:
-        return {"activities": rows, "warnings": warnings}
+    if run is None:
+        return {"activities": rows, "warnings": price_warnings(prices, splits)}
+
+    if last_activity is not None and last_activity > run.as_of:
+        raise Refusal(
+            "as-of",
+            {"asOf": run.as_of.isoformat(), "lastActivity": last_activity.isoformat()},
+            "As of date is before last activity.",
+        )
+    _check_splits(activities, splits)
+    by_symbol = read_distributions(os.path.join(case_dir, "distributions.csv"))
+    replay = Replay(run, prices, by_symbol.get(run.fund, {}), splits, has_deposit)
+    for act in activities:
+        replay.apply(act)
+    warnings = price_warnings(prices, splits)
     report = replay.report()
     shortfalls = report.pop("shortfalls")
     report["activities"] = rows

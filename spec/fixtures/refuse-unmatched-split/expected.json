@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "unmatched-split",
+    "fields": { "symbol": "Stock A", "date": "2026-06-10", "row": 4 },
+    "message": "The split of Stock A on 2026-06-10 matches no split in splits.csv."
+  }
+}

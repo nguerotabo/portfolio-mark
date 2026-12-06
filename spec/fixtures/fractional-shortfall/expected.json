@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "cash-below-zero",
+    "fields": { "date": "2026-06-02", "shortfall": "0.25" },
+    "message": "Cash is below zero on 2026-06-02."
+  }
+}

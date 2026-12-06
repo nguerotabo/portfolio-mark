@@ -1,6 +1,6 @@
-import type { Failure, Split } from "./api";
+import type { Failure } from "./api";
 import type { Notice } from "./report";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 
 type Fields = Notice["fields"];
 
@@ -19,12 +19,20 @@ const PLANS: Record<string, string> = {
   allOnDayOne: "All on day one",
   fundOnYourDates: "Fund on your dates",
 };
+const WHY_TYPE: Record<string, string> = {
+  BonusPayment:
+    "A bonus that names a stock pays in shares, not cash, and this version cannot replay that yet.",
+  CorporateAction:
+    "Splits and consolidations are read, but another corporate action, such as a merger or a symbol change, changes your shares in a way this version cannot replay yet.",
+  MoneyMovement:
+    "A money movement that names a stock moves shares, not cash, for example shares transferred in from another institution.",
+};
 
 const HELP: Record<string, (fields: Fields) => Help> = {
-  account: ({ row }) => ({
-    explain: `Line ${row} belongs to a different account than the first line, and one comparison reads one account.`,
+  account: ({ accounts, row }) => ({
+    explain: `Line ${row} belongs to a different account than the first line, and one comparison reads one account. The file holds ${Array.isArray(accounts) ? accounts.length : "several"} accounts.`,
     title: "The file holds more than one account",
-    todo: "Export one account and upload that file.",
+    todo: "Pick the account to compare. The other accounts' lines are skipped, and the line numbers stay your file's.",
   }),
   "as-of": ({ lastActivity }) => ({
     explain: `Your last activity is on ${lastActivity}, so nothing can be valued before then.`,
@@ -40,6 +48,11 @@ const HELP: Record<string, (fields: Fields) => Help> = {
     explain: `By the end of ${date}, more money has gone out of the account than came in. That almost always means the file starts after money was already in the account, and the comparison cannot know when that money arrived.`,
     title: "Your cash goes below zero",
     todo: FROM_THE_START,
+  }),
+  cell: ({ column, row }) => ({
+    explain: `On line ${row}, the ${column} cell is blank or is not written the way the export writes it, so the row cannot be read.`,
+    title: "A cell in your file cannot be read",
+    todo: UNCHANGED,
   }),
   column: ({ column }) => ({
     explain: `The column ${column} is missing or not one the export has.`,
@@ -71,15 +84,15 @@ const HELP: Record<string, (fields: Fields) => Help> = {
     title: "A price jumped",
     todo: "Check that the move is real.",
   }),
-  split: ({ date, ratio, symbol, ticker }) => ({
-    explain: `${symbol} (${ticker}) split on ${date}, ratio ${ratio}. This version does not handle splits, so nothing was compared.`,
-    title: "A stock split inside your dates",
-    todo: `If all your activity is before ${date}, an as-of date before it avoids the split.`,
-  }),
   type: ({ row, subType, type }) => ({
-    explain: `Line ${row} is a ${type} row with the sub-type ${subType === "" ? "(blank)" : subType}.`,
+    explain: `Line ${row} is a ${type === "" ? "(blank)" : type} row with the sub-type ${subType === "" ? "(blank)" : subType}. ${WHY_TYPE[String(type)] ?? "This version does not know that kind of row."}`,
     title: "A kind of row this version cannot read yet",
-    todo: "This version reads buys, sales, deposits by EFT, Interac e-Transfer, or cashback, EFT withdrawals, dividends, interest, and non-resident tax. An e-Transfer or cashback row is read only when it brings money in.",
+    todo: "This version reads buys, sales, money moving in or out by any route (EFT, Interac e-Transfer, AFT, wire, or a transfer of cash), bonuses such as cashback, dividends, returns of capital, interest, tax, fees, splits, and consolidations. It cannot yet read another row that changes your shares without a trade, so a file holding one cannot be compared.",
+  }),
+  "unmatched-split": ({ date, row, symbol }) => ({
+    explain: `Line ${row} starts a split or consolidation of ${symbol} on ${date}, but the price source has no split of ${symbol} within 7 days of that date that turns the shares before into the shares after. Without it, the shares and the closes before that date cannot be lined up with the ones after.`,
+    title: "A split the price source does not know",
+    todo: "Check that the symbol is the one the price source uses. If the source is missing the split, this file cannot be compared yet.",
   }),
   withdrawal: ({ row }) => ({
     explain: `Line ${row} takes money out of the account, but the file has no deposits, so nothing in it shows where that money came from.`,
@@ -93,6 +106,7 @@ const HELP: Record<string, (fields: Fields) => Help> = {
 };
 
 const LABELS: Record<string, string> = {
+  accounts: "Accounts in the file",
   asOf: "As-of date",
   column: "Column",
   currency: "Currency",
@@ -101,24 +115,59 @@ const LABELS: Record<string, string> = {
   lastActivity: "Last activity",
   path: "Plan",
   previousDate: "Previous close",
-  ratio: "Ratio",
   row: "Line in your CSV",
   shortfall: "Shortfall",
   subType: "Sub-type",
   symbol: "Symbol",
-  ticker: "Ticker",
   type: "Type",
 };
 
 /** A refusal: its plain words, then the message and the fields Java gave, and nothing else. */
-export function Refused({ notice }: { notice: Notice }) {
+export function Refused({
+  children,
+  notice,
+}: {
+  children?: ReactNode;
+  notice: Notice;
+}) {
   const help = HELP[notice.code]?.(notice.fields);
   return (
     <section className="card alert" role="alert">
       <p className="kicker">Refused, so nothing was compared</p>
       <h2>{help?.title ?? notice.message}</h2>
       <Words help={help} notice={notice} />
+      {children}
     </section>
+  );
+}
+
+/** One button per account in the file. The chosen one is pressed. */
+export function AccountChoice({
+  accounts,
+  chosen,
+  disabled,
+  onChoose,
+}: {
+  accounts: string[];
+  chosen: string | null;
+  disabled: boolean;
+  onChoose: (account: string) => void;
+}) {
+  return (
+    <div aria-label="Account to compare" className="accounts" role="group">
+      <span className="small muted">Account to compare:</span>
+      {accounts.map((account) => (
+        <button
+          aria-pressed={account === chosen}
+          disabled={disabled}
+          key={account}
+          onClick={() => onChoose(account)}
+          type="button"
+        >
+          {account}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -141,28 +190,6 @@ export function Warnings({ warnings }: { warnings: Notice[] }) {
         );
       })}
     </section>
-  );
-}
-
-export function SplitRefusals({ splits }: { splits: Split[] }) {
-  return (
-    <>
-      {splits.map((split) => (
-        <Refused
-          key={`${split.symbol} ${split.date}`}
-          notice={{
-            code: "split",
-            fields: {
-              date: split.date,
-              ratio: split.ratio,
-              symbol: split.symbol,
-              ticker: split.ticker,
-            },
-            message: `${split.symbol} split inside the dates, and splits are not supported. Nothing was compared.`,
-          }}
-        />
-      ))}
-    </>
   );
 }
 
@@ -206,12 +233,15 @@ function Fields({ fields }: { fields: Fields }) {
     <dl className="fields">
       {Object.keys(fields)
         .sort()
-        .map((name) => (
-          <Fragment key={name}>
-            <dt>{LABELS[name] ?? name}</dt>
-            <dd>{String(fields[name])}</dd>
-          </Fragment>
-        ))}
+        .map((name) => {
+          const value = fields[name];
+          return (
+            <Fragment key={name}>
+              <dt>{LABELS[name] ?? name}</dt>
+              <dd>{Array.isArray(value) ? value.join(", ") : String(value)}</dd>
+            </Fragment>
+          );
+        })}
     </dl>
   );
 }

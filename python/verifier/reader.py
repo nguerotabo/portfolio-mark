@@ -16,30 +16,14 @@ from fractions import Fraction
 
 from .errors import Refusal
 
-# The sixteen columns of the Wealthsimple export, in order.
-ALL_COLUMNS = (
-    "effective_date",
-    "effective_time",
-    "settlement_date",
-    "account_id",
-    "account_type",
-    "activity_type",
-    "activity_sub_type",
-    "description",
-    "direction",
-    "symbol",
-    "name",
-    "currency",
-    "quantity",
-    "unit_price",
-    "commission",
-    "net_cash_amount",
-)
+# The date column, newest export first. An older export has transaction_date.
+DATE_COLUMNS = ("effective_date", "transaction_date")
 
-# The eleven the spec reads. The rest are ignored.
-READ_COLUMNS = (
-    "effective_date",
-    "effective_time",
+# Read when present. Without them a row has no time and a commission of zero.
+OPTIONAL_COLUMNS = ("effective_time", "commission")
+
+# Every export has these. Any other column is ignored.
+REQUIRED_COLUMNS = (
     "account_id",
     "activity_type",
     "activity_sub_type",
@@ -47,7 +31,6 @@ READ_COLUMNS = (
     "currency",
     "quantity",
     "unit_price",
-    "commission",
     "net_cash_amount",
 )
 
@@ -62,27 +45,48 @@ def parse_date(text: str) -> date:
 
 @dataclass(frozen=True)
 class RawRow:
-    """One CSV record. `line` is the CSV line number, so the first activity is line 2."""
+    """One CSV record. `line` is the CSV line number, so the first activity is line 2.
+
+    `fields` is keyed by the spec's names: the date is under `effective_date` whichever column it
+    came from, and a column the file lacks is empty. `date_column` is the file's own name for the
+    date, for a `cell` refusal.
+    """
 
     line: int
     fields: dict[str, str]
+    date_column: str = "effective_date"
+
+
+def _missing(column: str) -> Refusal:
+    return Refusal("column", {"column": column}, f"Missing column {column}.")
+
+
+def _skipped(record: list[str]) -> bool:
+    """A blank line, a line of empty cells, and the export's closing "As of" line."""
+    if record and record[0].strip().startswith("As of"):
+        return True
+    return all(not cell.strip() for cell in record)
 
 
 def read_activities(path: str) -> list[RawRow]:
+    # utf-8-sig drops a byte-order mark before the header.
     with open(path, newline="", encoding="utf-8-sig") as handle:
         reader = csv.reader(handle)
         header = next(reader, None)
         if header is None:
-            raise Refusal(
-                "column", {"column": READ_COLUMNS[0]}, f"Missing column {READ_COLUMNS[0]}."
-            )
-        header = [name.strip() for name in header]
-        for column in READ_COLUMNS:
-            if column not in header:
-                raise Refusal("column", {"column": column}, f"Missing column {column}.")
-        for column in header:
-            if column not in ALL_COLUMNS:
-                raise Refusal("column", {"column": column}, f"Unknown column {column}.")
+            raise _missing(DATE_COLUMNS[0])
+        index: dict[str, int] = {}
+        for position, name in enumerate(header):
+            index.setdefault(name.strip(), position)
+        date_column = next((name for name in DATE_COLUMNS if name in index), None)
+        if date_column is None:
+            raise _missing(DATE_COLUMNS[0])
+        for column in REQUIRED_COLUMNS:
+            if column not in index:
+                raise _missing(column)
+        wanted = {DATE_COLUMNS[0]: date_column}
+        for column in OPTIONAL_COLUMNS + REQUIRED_COLUMNS:
+            wanted[column] = column
 
         rows: list[RawRow] = []
         previous_line = reader.line_num
@@ -90,12 +94,45 @@ def read_activities(path: str) -> list[RawRow]:
             # A quoted field can span lines, so the record starts after the previous record ended.
             start = previous_line + 1
             previous_line = reader.line_num
-            if not record:
+            if _skipped(record):
                 continue
-            padded = (list(record) + [""] * len(header))[: len(header)]
-            values = {name: value.strip() for name, value in zip(header, padded, strict=True)}
-            rows.append(RawRow(start, values))
+            values = {}
+            for name, column in wanted.items():
+                position = index.get(column)
+                inside = position is not None and position < len(record)
+                values[name] = record[position].strip() if inside else ""
+            rows.append(RawRow(start, values, date_column))
         return rows
+
+
+def read_account(path: str) -> str | None:
+    """The account `account.json` names, or None when the case has none."""
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8-sig") as handle:
+        account = json.load(handle)["account"]
+    if not isinstance(account, str):
+        raise ValueError(f"account.json needs account as text: {path}")
+    return account
+
+
+def choose_account(rows: list[RawRow], account: str | None) -> list[RawRow]:
+    """The chosen account's rows, before any row is read. Without a choice, a second account
+    refuses, naming its first line and every account id in the order each first appears."""
+    if account is not None:
+        return [row for row in rows if row.fields["account_id"] == account]
+    accounts: list[str] = []
+    second_line = 0
+    for row in rows:
+        if row.fields["account_id"] not in accounts:
+            accounts.append(row.fields["account_id"])
+            if len(accounts) == 2:
+                second_line = row.line
+    if len(accounts) > 1:
+        raise Refusal(
+            "account", {"row": second_line, "accounts": accounts}, "Second account present."
+        )
+    return rows
 
 
 @dataclass(frozen=True)
@@ -162,6 +199,40 @@ def read_distributions(path: str) -> dict[str, dict[date, Fraction]]:
             per_symbol = result.setdefault(symbol, {})
             per_symbol[ex_date] = per_symbol.get(ex_date, Fraction(0)) + amount
     return result
+
+
+@dataclass(frozen=True)
+class Split:
+    """On `day`, every `old` shares of `symbol` became `new` shares."""
+
+    symbol: str
+    day: date
+    new: int
+    old: int
+
+    def ratio(self) -> Fraction:
+        return Fraction(self.new, self.old)
+
+
+def _count(text: str, path: str) -> int:
+    if not text.strip().isdigit() or int(text) <= 0:
+        raise ValueError(f"splits.csv needs whole share counts above zero: {path}")
+    return int(text)
+
+
+def read_splits(path: str) -> list[Split]:
+    if not os.path.exists(path):
+        return []
+    with open(path, newline="", encoding="utf-8-sig") as handle:
+        return [
+            Split(
+                record["symbol"].strip(),
+                parse_date(record["date"]),
+                _count(record["new_shares"], path),
+                _count(record["old_shares"], path),
+            )
+            for record in csv.DictReader(handle)
+        ]
 
 
 @dataclass(frozen=True)

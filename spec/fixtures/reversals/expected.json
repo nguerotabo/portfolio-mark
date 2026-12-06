@@ -1,0 +1,95 @@
+{
+  "asOf": "2026-06-08",
+  "fund": "FUND",
+  "paths": {
+    "allOnDayOne": 100000,
+    "fundOnYourDates": 100000,
+    "benchmark": 100000,
+    "account": 105000
+  },
+  "steps": {
+    "whenMoneyArrived": 0,
+    "cashAndSales": 0,
+    "stockSelection": 5000
+  },
+  "headline": 5000,
+  "picks": [
+    {
+      "symbol": "Stock A",
+      "impact": 5000,
+      "dividends": 0,
+      "lots": [{ "account": 55000, "fund": 50000 }]
+    }
+  ],
+  "bestPick": "Stock A",
+  "largestDrag": null,
+  "activities": [
+    {
+      "date": "2026-06-01",
+      "time": null,
+      "type": "deposit",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": "1000.0000",
+      "unitPrice": null,
+      "cash": 100000,
+      "sourceRow": 2
+    },
+    {
+      "date": "2026-06-01",
+      "time": null,
+      "type": "buy",
+      "symbol": "Stock A",
+      "currency": "CAD",
+      "quantity": "10",
+      "unitPrice": "50.00",
+      "cash": -50000,
+      "sourceRow": 3
+    },
+    {
+      "date": "2026-06-02",
+      "time": null,
+      "type": "deposit",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": "20.0000",
+      "unitPrice": null,
+      "cash": 2000,
+      "sourceRow": 4
+    },
+    {
+      "date": "2026-06-03",
+      "time": null,
+      "type": "withdrawal",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": "-20.0000",
+      "unitPrice": null,
+      "cash": -2000,
+      "sourceRow": 5
+    },
+    {
+      "date": "2026-06-04",
+      "time": null,
+      "type": "withdrawal",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": "-100.0000",
+      "unitPrice": null,
+      "cash": -10000,
+      "sourceRow": 6
+    },
+    {
+      "date": "2026-06-05",
+      "time": null,
+      "type": "deposit",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": "100.0000",
+      "unitPrice": null,
+      "cash": 10000,
+      "sourceRow": 7
+    }
+  ],
+  "warnings": []
+}

@@ -40,19 +40,18 @@ final class Distributions {
   /** From {@code from}, the lot holds {@code shares}. */
   record Held(LocalDate from, Rational shares) {}
 
+  /** One distribution a lot may be paid: its ex-date and its amount on the as-of share basis. */
+  record Owed(LocalDate exDate, Rational amount) {}
+
   /** The fund's distributions with an ex-date on or before {@code asOf}, by ex-date. */
-  static List<Market.Distribution> owed(Market.Book market, String fund, LocalDate asOf) {
-    List<Market.Distribution> owed = new ArrayList<>();
+  static List<Owed> owed(Market.Book market, String fund, LocalDate asOf) {
+    List<Owed> owed = new ArrayList<>();
     for (Market.Distribution distribution : market.distributions()) {
       if (distribution.symbol().equals(fund) && !distribution.exDate().isAfter(asOf)) {
-        owed.add(distribution);
+        owed.add(new Owed(distribution.exDate(), Splits.amount(market, distribution, asOf)));
       }
     }
-    owed.sort(Comparator.comparing(Market.Distribution::exDate));
+    owed.sort(Comparator.comparing(Owed::exDate));
     return List.copyOf(owed);
-  }
-
-  static Rational amount(Market.Distribution distribution) {
-    return Rational.parse(distribution.amountPerShare());
   }
 }

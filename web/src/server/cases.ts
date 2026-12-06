@@ -6,7 +6,14 @@ import path from "node:path";
 const PREFIX = "portfolio-mark-";
 // mkdtemp adds six letters and digits to the prefix.
 const CASE_ID = /^portfolio-mark-[A-Za-z0-9]{6}$/;
-const RUN_FILES = ["run.json", "prices.csv", "distributions.csv", "SOURCES.md"];
+const ACCOUNT_FILE = "account.json";
+const RUN_FILES = [
+  "run.json",
+  "prices.csv",
+  "distributions.csv",
+  "splits.csv",
+  "SOURCES.md",
+];
 const UPLOAD_FILE = "upload.json";
 
 /** Which file a case came from, and when. Java does not read it. */
@@ -48,6 +55,19 @@ export function caseFolder(caseId: string): string | null {
 export async function clearRun(folder: string): Promise<void> {
   for (const name of RUN_FILES) {
     await rm(path.join(folder, name), { force: true });
+  }
+}
+
+/** The one account Java reads from the file, or every account when `account` is null. */
+export async function writeAccount(
+  folder: string,
+  account: string | null,
+): Promise<void> {
+  const file = path.join(folder, ACCOUNT_FILE);
+  if (account === null) {
+    await rm(file, { force: true });
+  } else {
+    await writeFile(file, `${JSON.stringify({ account })}\n`);
   }
 }
 

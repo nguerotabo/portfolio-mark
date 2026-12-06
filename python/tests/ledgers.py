@@ -1,7 +1,9 @@
 """Hypothesis draws a ledger. The harness writes it as a case folder.
 
 One to five symbols, sometimes the comparison fund itself. Deposits (EFT, Interac e-Transfer in,
-and cashback), buys, sales no larger than the shares held, dividends, interest, and withdrawals.
+other routes, and cashback), buys, sales no larger than the shares held, dividends, interest,
+fees, and withdrawals. Some files arrive the way an export can: a byte-order mark, an extra
+column, the closing line, and other type and sub-type names that read the same.
 The fund has distributions, and a close on every date the ledger needs. When the ledger has
 deposits, purchases and withdrawals never take cash below zero. A ledger without deposits has no
 withdrawal. Some withdrawals take all the cash they can, so a contribution path can come up short.
@@ -33,6 +35,40 @@ HEADER = (
 HALF_CENT_SHARES = (1, 2, 5, 10)
 # EFT in, Interac e-Transfer in, and cashback. All three are contributions.
 DEPOSIT_KINDS = ("deposit", "transfer", "cashback")
+STYLES = ("plain", "export")
+# (activity_type, activity_sub_type) for each row kind, in each style.
+TYPES = {
+    "plain": {
+        "deposit": ("MoneyMovement", "EFT"),
+        "transfer": ("MoneyMovement", "E_TRFIN"),
+        "cashback": ("BonusPayment", "CASHBACK"),
+        "withdrawal": ("MoneyMovement", "EFT"),
+        "buy": ("Trade", "BUY"),
+        "sell": ("Trade", "SELL"),
+        "dividend": ("Dividend", "-"),
+        "interest": ("Interest", "-"),
+        "tax": ("Tax", "NRT"),
+        "fee": ("Fee", "FEE"),
+        "split": ("CorporateAction", "SPLIT"),
+    },
+    "export": {
+        "deposit": ("MoneyMovement", "AFT_IN"),
+        "transfer": ("MoneyMovement", "TRFIN"),
+        "cashback": ("BonusPayment", "REFER"),
+        "withdrawal": ("MoneyMovement", "E_TRFOUT"),
+        "buy": ("Trade", "BUY"),
+        "sell": ("Trade", "SELL"),
+        "dividend": ("ReturnOfCapital", "-"),
+        "interest": ("Interest", "FPLINT"),
+        "tax": ("NonResidentTax", "-"),
+        "fee": ("Fee", "DCTFEE"),
+        "split": ("CorporateAction", "SPLIT"),
+    },
+}
+EXTRA_COLUMN = ("account_name", "Demo account")
+CLOSING_LINE = '"As of 2024-01-20 18:40 GMT-05:00"'
+# Another account's row the readers would refuse, which account.json makes them skip.
+OTHER_ACCOUNT_ROW = "2024-01-08,,,OTHER,,CorporateAction,MERGER,,,Stock X,,,0.5,,,"
 START = date(2024, 1, 8)
 
 
@@ -74,9 +110,10 @@ def whole_cents(amount: Decimal) -> bool:
 class Row:
     day: int
     time: str
-    kind: str  # deposit, transfer, cashback, withdrawal, buy, sell, dividend, interest, tax
+    kind: str  # deposit, transfer, cashback, withdrawal, buy, sell, dividend, interest, tax, fee,
+    # split
     symbol: str
-    shares: Decimal
+    shares: Decimal  # signed on a split row: the shares after, or minus the shares before
     price: Decimal
     cash: Decimal
 
@@ -89,6 +126,11 @@ class Ledger:
     distribution_day: int | None
     distribution: Decimal | None
     rows: tuple[Row, ...]
+    # "plain" is the current header. "export" adds a byte-order mark, an extra column, a blank line
+    # and the closing line, and writes other type and sub-type names that read the same.
+    style: str = "plain"
+    # (symbol, day): a 2-for-1 split, written to splits.csv.
+    splits: tuple[tuple[str, int], ...] = ()
 
     def close_on(self, symbol: str) -> tuple[Decimal, ...]:
         for name, series in self.closes:
@@ -109,6 +151,8 @@ class Drawn:
     twin_symbol: str | None
     # The day and dollars of a withdrawal the withdrawal sentences add. None without deposits.
     extra_withdrawal: tuple[int, Decimal] | None = None
+    # The symbol and day of the 2-for-1 split the split sentence adds.
+    stock_split: tuple[str, int] | None = None
 
 
 def _walk(draw: st.DrawFn, count: int, *, flat: bool, falling: bool = False) -> tuple[Decimal, ...]:
@@ -266,6 +310,7 @@ def draw_book(
         distribution_day,
         distribution,
         tuple(rows),
+        draw(st.sampled_from(STYLES)),
     )
     extra_withdrawal = None
     if deposits:
@@ -315,7 +360,9 @@ def draw_twin(draw: st.DrawFn, days: tuple[date, ...]) -> Drawn:
         _sell(3, TWIN, Decimal(4), sale_price),
         _cash_row(5, "12:00:00", "dividend", TWIN, Decimal("3")),
     )
-    ledger = Ledger(days, len(days) - 1, closes, 5, Decimal("0.50"), rows)
+    ledger = Ledger(
+        days, len(days) - 1, closes, 5, Decimal("0.50"), rows, draw(st.sampled_from(STYLES))
+    )
     return Drawn(
         ledger=ledger,
         split_index=0,
@@ -330,6 +377,14 @@ def draw_twin(draw: st.DrawFn, days: tuple[date, ...]) -> Drawn:
 def ledgers(draw: st.DrawFn) -> Drawn:
     """The Checks strategy. Each kind is a shape one of the sentences talks about, and every kind
     is something both engines have to agree on."""
+    drawn = draw(_drawn_book())
+    symbols = [symbol for symbol, _series in drawn.ledger.closes]
+    split = (draw(st.sampled_from(symbols)), draw(st.integers(1, drawn.ledger.as_of)))
+    return replace(drawn, stock_split=split)
+
+
+@st.composite
+def _drawn_book(draw: st.DrawFn) -> Drawn:
     days = trading_days(8)
     kinds = ("moving", "moving", "flat", "single", "twin", "half", "withdrawing")
     kind = draw(st.sampled_from(kinds))
@@ -370,6 +425,44 @@ def split_buy(ledger: Ledger, index: int) -> Ledger:
     return replace(ledger, rows=tuple(rows))
 
 
+def stock_split(ledger: Ledger, symbol: str, day: int) -> Ledger:
+    """`symbol` splits 2-for-1 on `day`. From that day, its trades have twice the shares at half the
+    price, so the same cash, and its closes and distributions are halved. The export's two rows
+    record the shares held the day before, and none are written when there were none."""
+    held = Decimal(0)
+    rows: list[Row] = []
+    for row in ledger.rows:
+        trade = row.kind in ("buy", "sell") and row.symbol == symbol
+        if trade and row.day < day:
+            held += row.shares if row.kind == "buy" else -row.shares
+        if trade and row.day >= day:
+            row = replace(row, shares=row.shares * 2, price=row.price / 2)
+        rows.append(row)
+    if held:
+        rows += [
+            Row(day, "", "split", symbol, held * 2, Decimal(0), Decimal(0)),
+            Row(day, "", "split", symbol, -held, Decimal(0), Decimal(0)),
+        ]
+    closes = []
+    for name, series in ledger.closes:
+        if name == symbol:
+            series = tuple(
+                close / 2 if index >= day else close for index, close in enumerate(series)
+            )
+        closes.append((name, series))
+    distribution = ledger.distribution
+    paid_after = ledger.distribution_day is not None and ledger.distribution_day >= day
+    if distribution is not None and symbol == FUND and paid_after:
+        distribution /= 2
+    return replace(
+        ledger,
+        closes=tuple(closes),
+        distribution=distribution,
+        rows=tuple(rows),
+        splits=ledger.splits + ((symbol, day),),
+    )
+
+
 def swap_rows(ledger: Ledger, first: int, second: int) -> Ledger:
     """File order of two buys that already share a timestamp. The reader keeps that order."""
     rows = list(ledger.rows)
@@ -383,7 +476,7 @@ def swap_rows(ledger: Ledger, first: int, second: int) -> Ledger:
 
 
 def add_cash_row(ledger: Ledger, kind: str, amount: Decimal) -> Ledger:
-    """An interest or tax row on the as-of date, after every other row."""
+    """An interest, tax, or fee row on the as-of date, after every other row."""
     row = _cash_row(ledger.as_of, "23:59:59", kind, "", amount)
     return replace(ledger, rows=ledger.rows + (row,))
 
@@ -439,7 +532,21 @@ def render(ledger: Ledger) -> dict[str, str]:
         files["distributions.csv"] = (
             f"symbol,ex_date,amount_per_share\n{FUND},{ex_date},{plain(ledger.distribution)}\n"
         )
+    if ledger.splits:
+        lines = ["symbol,date,new_shares,old_shares"]
+        lines += [f"{symbol},{ledger.days[day].isoformat()},2,1" for symbol, day in ledger.splits]
+        files["splits.csv"] = "\n".join(lines) + "\n"
+    if ledger.style == "export":
+        files["account.json"] = '{"account": "' + ACCOUNT + '"}\n'
     return files
+
+
+def spreadsheet(value: Decimal) -> str:
+    """Money the way a spreadsheet re-saves it, `-$1,234.5`, quoted when it holds a comma."""
+    sign = "-" if value < 0 else ""
+    whole, _, cents = plain(abs(value)).partition(".")
+    text = sign + "$" + f"{int(whole):,}" + ("." + cents if cents else "")
+    return f'"{text}"' if "," in text else text
 
 
 def case_text(ledger: Ledger) -> str:
@@ -447,34 +554,61 @@ def case_text(ledger: Ledger) -> str:
 
 
 def _activities(ledger: Ledger) -> str:
-    lines = [HEADER]
+    export = ledger.style == "export"
+    header = HEADER.split(",")
+    if export:
+        # A byte-order mark, and an extra column after account_id that both readers ignore.
+        header.insert(header.index("account_id") + 1, EXTRA_COLUMN[0])
+        header[0] = "\ufeff" + header[0]
+    lines = [",".join(header)]
+    if export:
+        other = OTHER_ACCOUNT_ROW.split(",")
+        other.insert(HEADER.split(",").index("account_id") + 1, "Other account")
+        lines.append(",".join(other))
     for row in ledger.rows:
-        lines.append(_activity(ledger, row))
+        fields = _activity(ledger, row)
+        if export:
+            fields.insert(HEADER.split(",").index("account_id") + 1, EXTRA_COLUMN[1])
+        lines.append(",".join(fields))
+    if export:
+        lines += ["", CLOSING_LINE]
     return "\n".join(lines) + "\n"
 
 
-def _activity(ledger: Ledger, row: Row) -> str:
-    kind = {
-        "deposit": ("MoneyMovement", "EFT"),
-        "transfer": ("MoneyMovement", "E_TRFIN"),
-        "cashback": ("BonusPayment", "CASHBACK"),
-        "withdrawal": ("MoneyMovement", "EFT"),
-        "buy": ("Trade", "BUY"),
-        "sell": ("Trade", "SELL"),
-        "dividend": ("Dividend", "-"),
-        "interest": ("Interest", "-"),
-        "tax": ("Tax", "NRT"),
-    }[row.kind]
+def _activity(ledger: Ledger, row: Row) -> list[str]:
+    kind = TYPES[ledger.style][row.kind]
+    money = spreadsheet if ledger.style == "export" else plain
     quantity = ""
     price = ""
     commission = ""
     if row.kind in ("buy", "sell"):
-        quantity = plain(row.shares)
-        price = plain(row.price)
+        # The real export prints a sale's quantity with a minus.
+        quantity = plain(-row.shares if row.kind == "sell" else row.shares)
+        price = money(row.price)
         commission = "0"
     elif row.kind in ("dividend", "transfer", "cashback", "withdrawal"):
         # The quantity column copies the cash and is ignored.
         quantity = plain(row.cash)
+    elif row.kind == "split":
+        # The export prints no currency and no cash on a split row.
+        return [
+            ledger.days[row.day].isoformat(),
+            row.time,
+            "",
+            ACCOUNT,
+            "",
+            kind[0],
+            kind[1],
+            "",
+            "",
+            row.symbol,
+            "",
+            "",
+            plain(row.shares),
+            "",
+            "",
+            "",
+        ]
     fields = [
         ledger.days[row.day].isoformat(),
         row.time,
@@ -491,9 +625,9 @@ def _activity(ledger: Ledger, row: Row) -> str:
         quantity,
         price,
         commission,
-        plain(row.cash),
+        money(row.cash),
     ]
-    return ",".join(fields)
+    return fields
 
 
 def _prices(ledger: Ledger) -> str:

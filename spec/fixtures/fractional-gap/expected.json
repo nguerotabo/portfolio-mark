@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "cash",
+    "fields": { "row": 2, "gap": "0.25" },
+    "message": "Cash at row 2 differs by 0.25."
+  }
+}

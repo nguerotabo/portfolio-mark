@@ -1,0 +1,128 @@
+{
+  "asOf": "2026-06-15",
+  "fund": "FUND",
+  "paths": {
+    "allOnDayOne": 92600,
+    "fundOnYourDates": 92600,
+    "benchmark": 92600,
+    "account": 98100
+  },
+  "steps": {
+    "whenMoneyArrived": 0,
+    "cashAndSales": 0,
+    "stockSelection": 5500
+  },
+  "headline": 5500,
+  "picks": [
+    {
+      "symbol": "Stock A",
+      "impact": 5500,
+      "dividends": 500,
+      "lots": [{ "account": 55000, "fund": 50000 }]
+    }
+  ],
+  "bestPick": "Stock A",
+  "largestDrag": null,
+  "activities": [
+    {
+      "date": "2026-06-01",
+      "time": "09:30:00",
+      "type": "deposit",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": "1000.0000",
+      "unitPrice": null,
+      "cash": 100000,
+      "sourceRow": 2
+    },
+    {
+      "date": "2026-06-01",
+      "time": "10:00:00",
+      "type": "buy",
+      "symbol": "Stock A",
+      "currency": "CAD",
+      "quantity": "10",
+      "unitPrice": "50",
+      "cash": -50000,
+      "sourceRow": 3
+    },
+    {
+      "date": "2026-06-03",
+      "time": null,
+      "type": "deposit",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": "25.0000",
+      "unitPrice": null,
+      "cash": 2500,
+      "sourceRow": 4
+    },
+    {
+      "date": "2026-06-05",
+      "time": null,
+      "type": "dividend",
+      "symbol": "Stock A",
+      "currency": "CAD",
+      "quantity": "5.0000",
+      "unitPrice": null,
+      "cash": 500,
+      "sourceRow": 5
+    },
+    {
+      "date": "2026-06-08",
+      "time": null,
+      "type": "fee",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": null,
+      "unitPrice": null,
+      "cash": -200,
+      "sourceRow": 6
+    },
+    {
+      "date": "2026-06-09",
+      "time": null,
+      "type": "fee",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": null,
+      "unitPrice": null,
+      "cash": 100,
+      "sourceRow": 7
+    },
+    {
+      "date": "2026-06-10",
+      "time": null,
+      "type": "interest",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": "3.0000",
+      "unitPrice": null,
+      "cash": 300,
+      "sourceRow": 8
+    },
+    {
+      "date": "2026-06-11",
+      "time": null,
+      "type": "tax",
+      "symbol": "Stock A",
+      "currency": "CAD",
+      "quantity": "-1.0000",
+      "unitPrice": null,
+      "cash": -100,
+      "sourceRow": 9
+    },
+    {
+      "date": "2026-06-12",
+      "time": null,
+      "type": "withdrawal",
+      "symbol": null,
+      "currency": "CAD",
+      "quantity": "-100.0000",
+      "unitPrice": null,
+      "cash": -10000,
+      "sourceRow": 10
+    }
+  ],
+  "warnings": []
+}
