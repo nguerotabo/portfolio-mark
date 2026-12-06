@@ -88,8 +88,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     if (type.equals("Trade") && subType.equals("BUY")) {
       String shares = shareCount(quantity);
       CsvReader gap =
-          cashGap(
-              dollars, shares, unitPrice, cell(columns, cells, "commission"), true, sourceRow);
+          cashGap(dollars, shares, unitPrice, cell(columns, cells, "commission"), true, sourceRow);
       if (gap != null) {
         return bad((Error) gap);
       }
@@ -103,8 +102,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     if (type.equals("Trade") && subType.equals("SELL")) {
       String shares = shareCount(quantity);
       CsvReader gap =
-          cashGap(
-              dollars, shares, unitPrice, cell(columns, cells, "commission"), false, sourceRow);
+          cashGap(dollars, shares, unitPrice, cell(columns, cells, "commission"), false, sourceRow);
       if (gap != null) {
         return bad((Error) gap);
       }
@@ -172,7 +170,9 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
             "Unknown type " + type + " " + subType + " at row " + sourceRow + "."));
   }
 
-  /** A trade's share count is the size of the printed quantity. A sale's minus is not part of it. */
+  /**
+   * A trade's share count is the size of the printed quantity. A sale's minus is not part of it.
+   */
   private static String shareCount(String quantity) {
     if (quantity != null && quantity.startsWith("-")) {
       return quantity.substring(1);
