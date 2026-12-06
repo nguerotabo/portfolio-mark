@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "type",
+    "fields": { "type": "MoneyMovement", "subType": "TRFIN", "row": 3 },
+    "message": "Unknown type MoneyMovement TRFIN at row 3."
+  }
+}

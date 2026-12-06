@@ -3,7 +3,8 @@ package mark.ledger;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
-public sealed interface Activity permits Buy, Sell, Deposit, Withdrawal, Dividend, Interest, Tax {
+public sealed interface Activity
+    permits Buy, Sell, Deposit, Withdrawal, Dividend, Interest, Tax, Fee {
 
   int sourceRow();
 

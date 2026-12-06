@@ -8,9 +8,9 @@ from __future__ import annotations
 import pytest
 from invariants import (
     bridge_sums_to_the_account,
+    cash_row_moves_every_path_by_the_same_cents,
     flat_fund_leaves_timing_and_cash_at_zero,
     flat_fund_withdrawal_moves_no_step,
-    interest_or_tax_moves_every_path_by_the_same_cents,
     pick_impacts_sum_to_stock_selection,
     reordering_same_timestamp_buys_changes_nothing,
     single_contribution_has_no_timing_gap,
@@ -101,16 +101,16 @@ def test_one_contribution_has_no_timing_gap() -> None:
         single_contribution_has_no_timing_gap(_report((8, 9, 3, 4), (1, -6, 1)))
 
 
-def test_interest_or_tax_moves_every_path_equally_and_no_step() -> None:
+def test_a_cash_row_moves_every_path_equally_and_no_step() -> None:
     before = _report((10, 20, 30, 40), (10, 10, 10))
     after = _report((310, 320, 330, 340), (10, 10, 10))
-    interest_or_tax_moves_every_path_by_the_same_cents(before, after, 300)
+    cash_row_moves_every_path_by_the_same_cents(before, after, 300)
     uneven = _report((310, 320, 330, 341), (10, 10, 10))
     with pytest.raises(AssertionError, match="account"):
-        interest_or_tax_moves_every_path_by_the_same_cents(before, uneven, 300)
+        cash_row_moves_every_path_by_the_same_cents(before, uneven, 300)
     stepped = _report((310, 320, 330, 340), (10, 11, 10))
     with pytest.raises(AssertionError, match="cashAndSales"):
-        interest_or_tax_moves_every_path_by_the_same_cents(before, stepped, 300)
+        cash_row_moves_every_path_by_the_same_cents(before, stepped, 300)
 
 
 def test_a_withdrawal_moves_account_and_benchmark_equally_and_no_pick() -> None:

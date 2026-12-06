@@ -6,11 +6,13 @@ Portfolio Mark reads a case: an activities file, a price file, a distributions f
 
 A run reads the files in the case folder.
 
-`activities.csv` uses this Wealthsimple header:
+`activities.csv` is a Wealthsimple activities export. The current export's header is:
 
 `effective_date,effective_time,settlement_date,account_id,account_type,activity_type,activity_sub_type,description,direction,symbol,name,currency,quantity,unit_price,commission,net_cash_amount`
 
-`effective_date,effective_time,account_id,activity_type,activity_sub_type,symbol,currency,quantity,unit_price,commission,net_cash_amount` are read. The rest of the fields are ignored.
+Columns are read by name, in any order: the date, `effective_time`, `account_id`, `activity_type`, `activity_sub_type`, `symbol`, `currency`, `quantity`, `unit_price`, `commission`, and `net_cash_amount`. Every other column is ignored, so an export with more columns, such as `account_name`, reads the same. The date is `effective_date`. An older export that has `transaction_date` and no `effective_date` uses `transaction_date`. Without an `effective_time` column, no row has a time. Without a `commission` column, every commission is zero. Any other read column that is missing refuses and names it. A file with neither date column names `effective_date`.
+
+Header names are matched after trimming spaces, and a byte-order mark before the header is ignored. A blank line, a line whose cells are all empty, and a line whose first cell starts with `As of`, the export's closing timestamp line, are skipped. Skipped lines still count, so a row's source row is its line in the file.
 
 `prices.csv` is `symbol,date,close`, with raw closes. An adjusted close already folds in distributions, and the fund paths add distributions separately, so the file holds raw closes.
 
@@ -18,23 +20,54 @@ A run reads the files in the case folder.
 
 `run.json` holds `asOf` and `fund`.
 
-One account and one currency per run. The first row in sort order sets the account and the currency. A later row with a different account id, or a different currency, refuses. The demo is Canadian dollars. The account id in a committed fixture is `DEMO`.
+One account and one currency per run. The account is chosen before any row is read. When the case has `account.json`, only that account's rows are read. Every other row is skipped: no reading rule applies to it, it keeps its line number, and it is not in the report. Without `account.json`, a file whose rows hold more than one account id refuses with `account`. The error names the first line, in file order, whose account id differs from the first activity line's, and lists every account id in the file in the order each first appears, so a person can pick one. The first row in sort order sets the currency, and a later row with a different currency refuses. The demo is Canadian dollars. The account id in a committed fixture is `DEMO`.
 
 # Case
 
-A case is a folder: `activities.csv`, `prices.csv`, `distributions.csv` when a fund pays one, and `run.json`, which holds the comparison fund and the as-of date, for example `{"asOf": "2021-12-01", "fund": "FUND"}`. A fixture is a case plus `expected.json`. Java, Python, compare, the generator, and the page all use this one format. Without `run.json`, a case only reads: the report holds `activities` and `warnings`, or a reader refusal. The page uses that to show the transaction table before a fund is chosen. If a fund pays nothing, `distributions.csv` is not present in the folder. 
+A case is a folder: `activities.csv`, `prices.csv`, `distributions.csv` when a fund pays one, and `run.json`, which holds the comparison fund and the as-of date, for example `{"asOf": "2021-12-01", "fund": "FUND"}`. A fixture is a case plus `expected.json`. Java, Python, compare, the generator, and the page all use this one format. Without `run.json`, a case only reads: the report holds `activities` and `warnings`, or a reader refusal. The page uses that to show the transaction table before a fund is chosen. If a fund pays nothing, `distributions.csv` is not present in the folder. A case may also hold `account.json`, which names the one account to read, for example `{"account": "DEMO"}`. The page writes it when a person picks an account from an `account` refusal.
 
 The as-of date is never earlier than the last activity. The fund is a symbol the person picks. There is no default fund.
 
 # Normalized row
 
-The normalized row is date, time, type, symbol, currency, quantity, unit price, cash, and the source row number. Cash is `net_cash_amount` in signed whole cents. A buy is negative. `net_cash_amount` must be multipled by 100 to convert it from dollars to cents for precision.  Symbol is empty on a pure cash row. A deposit, a withdrawal, a symbol-less interest row, and a symbol-less tax row are pure cash rows. A dividend that names a symbol is not one. The reading rules decide which of those rows is a deposit, interest, tax, or a withdrawal. The source row is the CSV line number. The header is line 1, so the first activity is line 2.
+The normalized row is date, time, type, symbol, currency, quantity, unit price, cash, and the source row number. Cash is `net_cash_amount` in signed whole cents. A buy is negative. `net_cash_amount` must be multipled by 100 to convert it from dollars to cents for precision.  Symbol is empty on a pure cash row. A deposit, a withdrawal, and a symbol-less interest, tax, or fee row are pure cash rows. A dividend that names a symbol is not one. The reading rules decide which of those rows is a deposit, a withdrawal, interest, tax, or a fee. The source row is the CSV line number. The header is line 1, so the first activity is line 2.
 
 On a `MoneyMovement` row and a `BonusPayment` row the quantity column is not a share count. The share count is zero. Cash is `net_cash_amount`.
 
 # Reading the file
 
-The real export uses these types and sub-types. `Trade` plus `BUY` is a buy.`Trade` plus `SELL` is a sale. `MoneyMovement` plus `EFT` with positive cash is a deposit, and with negative cash it is a withdrawal. `MoneyMovement` plus `E_TRFIN`, an Interac e-Transfer in, with positive cash is a deposit. `BonusPayment` plus `CASHBACK`, cashback paid into the account, with positive cash is a deposit. Cashback is money from outside the account, not a return on what the account holds, so the contribution paths invest it on its date like any other deposit. An `E_TRFIN` or `CASHBACK` row whose cash is not positive causes a `type` refusal. A withdrawal in a file with no deposits refuses the run, and the error names the row: without deposits, nothing in the file shows where the withdrawn money came from. `Dividend` plus `-` is a dividend. A dividend names a symbol; a dividend row with an empty symbol refuses the run, and the error names the row. `Interest` plus `-` is interest. `Tax` plus `NRT` is a non-resident tax. On dividend, interest, and tax rows the quantity column copies the cash and is ignored. Any other type, or any sub-type not listed here, refuses the run, and the error names the type and the sub-type. A blank or unknown `activity_sub_type` causes a `type` refusal. A blank cash cell on such a row is still that `type` refusal. The reader names the row and does not fail while parsing the cash. 
+A row's `activity_type` and `activity_sub_type` choose how it is read.
+
+| `activity_type` | `activity_sub_type` | Read as |
+| --- | --- | --- |
+| `Trade` | `BUY` | A buy |
+| `Trade` | `SELL` | A sale |
+| `MoneyMovement` | Any | A deposit when cash is positive, a withdrawal when cash is negative |
+| `BonusPayment` | Any | A deposit when cash is positive, a withdrawal when cash is negative |
+| `Dividend`, `ReturnOfCapital` | Any | A dividend |
+| `Interest` | Any | Interest |
+| `Tax`, `NonResidentTax` | Any | Tax |
+| `Fee`, `Refund` | Any | A fee |
+
+A `MoneyMovement` is money moving between this account and somewhere outside it, whatever its sub-type calls the route: `EFT`, `E_TRFIN` and `E_TRFOUT` for Interac e-Transfers, `AFT_IN` and `AFT_OUT`, `TRFIN` and `TRFOUT`, and others. Its cash alone says which way the money went, even when it goes against the sub-type's name: an `E_TRFOUT` with positive cash is a transfer that came back, and it is a deposit.
+
+A `MoneyMovement` or a `BonusPayment` whose cash is zero moves nothing. It is skipped: it keeps its line number and is not in the report.
+
+A `BonusPayment`, such as `CASHBACK` or a referral bonus, is money from outside the account, not a return on what the account holds, so the contribution paths invest it on its date like any other deposit. A `BonusPayment` with negative cash is a bonus taken back, and it is a withdrawal.
+
+`MoneyMovement` and `BonusPayment` rows are pure cash. One that names a symbol moves shares, not cash, for example shares transferred in from another institution, and causes a `type` refusal.
+
+A withdrawal in a file with no deposits refuses the run, and the error names the row: without deposits, nothing in the file shows where the withdrawn money came from.
+
+A dividend names a symbol; a dividend row with an empty symbol refuses the run, and the error names the row. A return of capital is cash a holding paid out, so it is read as that symbol's dividend. Its source row says which it was.
+
+A fee is cash the account was charged. A `Refund` is a fee given back, with positive cash. Interest, tax, and fees may name a symbol or not.
+
+On dividend, interest, tax, and fee rows the quantity column is ignored.
+
+Any other type, and a `Trade` with any sub-type but `BUY` or `SELL`, causes a `type` refusal that names the type and the sub-type. That covers a `CorporateAction` such as a consolidation or a split, an `InternalSecurityTransfer`, an `FxExchange`, options, and crypto: each changes shares or currency without a trade this version can replay. A blank type is an unknown type. A blank cash cell on such a row is still that `type` refusal.
+
+A cell the row needs must hold a value of its kind, or the run refuses with `cell` and names the row and the column. Every row needs its date, written `YYYY-MM-DD`, and its cash. A time, when there is one, is `HH:MM:SS` or `HH:MM`; a blank time is no time. A trade also needs its quantity and its unit price. A blank commission is zero. A number is an optional minus sign, an optional `$`, digits, and an optional point followed by digits. The digits before the point may be grouped in threes by commas, as a spreadsheet writes them, so `-$1,000.00` is minus one thousand. `1e3`, `1,00`, and `$-5` are not numbers. Cash must be whole cents. A date written any other way, such as `12/05/2026`, is not read, because it could be the 12th of May or the 5th of December.
 
 Every number is parsed from its text into an exact value. `185.8904` never passes through a float or a double.
 
@@ -95,7 +128,7 @@ Each purchase is its own lot on your path and its own fund lot on the benchmark.
 
 Your path and your account are the same path: what happened. A symbol's real path is that symbol's lots and dividends inside your account. 
 
-Every path starts with no cash, and a contribution adds its cash on its date. With no deposits, each purchase is its own contribution, so it brings exactly the cash it spends, even when an earlier sale's proceeds could have paid for it. A path's value is its lots' cents plus its cash outside any lot: the contributions, minus what its purchases spent, minus the withdrawals, plus interest and tax, plus, on your account, the dividends. Sale proceeds stay inside the lot that sold, so they are never counted twice. That is why the cash outside any lot can go below zero when proceeds pay for a later purchase or a withdrawal, while your cash in the refusal rule above cannot.
+Every path starts with no cash, and a contribution adds its cash on its date. With no deposits, each purchase is its own contribution, so it brings exactly the cash it spends, even when an earlier sale's proceeds could have paid for it. A path's value is its lots' cents plus its cash outside any lot: the contributions, minus what its purchases spent, minus the withdrawals, plus interest, tax, and fees, plus, on your account, the dividends. Sale proceeds stay inside the lot that sold, so they are never counted twice. That is why the cash outside any lot can go below zero when proceeds pay for a later purchase or a withdrawal, while your cash in the refusal rule above cannot.
 
 A sale's fraction is the shares sold divided by the shares held just before the sale, in sort order. Every lot of that symbol sells that fraction, and so does every fund lot that came from it, each at its own price. Proceeds are cash and earn nothing. Selling more shares than are held refuses the run. A sale never consumes one chosen lot.
 
@@ -117,7 +150,7 @@ Every fund path is paid the fund's distributions, and neither side reinvests. Fo
 
 A fund lot holds its shares from its fill date, the date of the close it was bought at, so it is paid only for an ex-date after that date. A fund sale takes effect on its own fill date the same way. A deposit on Sunday 14 June 2026 fills at the Monday 15 June close: it is not paid a distribution with a Monday ex-date, and it is paid one with a Tuesday ex-date. Monday's close already has that payment taken out, so paying it on top would count the same cash twice. When a fund trade uses the valuation close because the next close falls after the as-of date, the lot is paid no distribution, so that money neither gains nor loses. Your account is not a fund path. When the shares it holds are the comparison fund, those shares are paid that same distribution, which is why a self-holding impact is zero.
 
-Interest and tax land on every path, whether or not the row names a symbol, so they never move a step. That cash stays out of every pick. A pick is the symbol's lots plus its dividends.
+Interest, tax, and fees land on every path, whether or not the row names a symbol, so they never move a step. A fee is charged to the account, and any of the paths would have paid it. That cash stays out of every pick. A pick is the symbol's lots plus its dividends.
 
 Deposited cash that is never spent stays cash on your account and the benchmark. The contribution paths invest all of it, so it shows up in cash and sales. A withdrawal comes out of cash on your account and the benchmark, and out of the fund on the contribution paths, so that gap shows up in cash and sales too.
 
@@ -162,14 +195,15 @@ Self-holding check. $1,000 of the comparison fund, filled at the $50 close, is 2
 
 # Refusals
 
-A refusal stops the whole run and returns one error: a code, the fields its row names, and a message for people. There is no partial report. Each code is its fixture's name without `refuse-`, for example `missing-close`. When two rules fail, the run returns the first one in this order, and then stops. First, each row is read on its own, in file order: its type, a dividend's symbol, and a trade's cash. Then the rows are walked in sort order: at each new date, the previous day's cash below zero; then, on each row, a withdrawal in a file with no deposits, a second currency, and a second account; after the last row, that day's cash below zero. Then the as-of date. Then the replay. So a row the reader does not know refuses with `type` even when its currency is blank.
+A refusal stops the whole run and returns one error: a code, the fields its row names, and a message for people. There is no partial report. Each code is its fixture's name without `refuse-`, for example `missing-close`. When two rules fail, the run returns the first one in this order, and then stops. First, the account, before any row is read. Then each row is read on its own, in file order: its type and whether a cash-only type names a symbol, then its cells, then a dividend's symbol, then a trade's cash. Then the rows are walked in sort order: at each new date, the previous day's cash below zero; then, on each row, a withdrawal in a file with no deposits and a second currency; after the last row, that day's cash below zero. Then the as-of date. Then the replay. So a row the reader does not know refuses with `type` even when its currency is blank.
 
 | Refusal | Code | The error names |
 | --- | --- | --- |
 | An unknown or missing column | `column` | The column |
 | A second currency | `currency` | The currency and the row |
-| A second account | `account` | The row |
+| A second account, without `account.json` | `account` | The row and every account id |
 | An unknown type or sub-type | `type` | The type, the sub-type, and the row |
+| A needed cell that is blank or not of its kind | `cell` | The row and the column |
 | A dividend with an empty symbol | `dividend-symbol` | The row |
 | A withdrawal in a file with no deposits | `withdrawal` | The row |
 | Cash outside the tolerance | `cash` | The row and the size of the gap |
@@ -184,8 +218,9 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 | --- | --- |
 | `column` | `column` |
 | `currency` | `currency`, `row` |
-| `account` | `row` |
+| `account` | `row`, `accounts` |
 | `type` | `type`, `subType`, `row` |
+| `cell` | `row`, `column` |
 | `dividend-symbol` | `row` |
 | `withdrawal` | `row` |
 | `cash` | `row`, `gap` |
@@ -212,7 +247,7 @@ In a `withdrawal-shortfall` warning, `date` is the withdrawal row's date, and `p
 
 # Report
 
-Money fields are integer cents. Quantities and prices are strings, never JSON numbers. A price is exactly as the CSV printed it, and so is a quantity, except on a trade: there the quantity is the share count, the printed text without a leading minus, so a sale printed as `-4` is `4`. Dates are `YYYY-MM-DD`. Activities keep their sort order. Picks go by symbol in ASCII order, and lots by purchase. None is `null`.
+Money fields are integer cents. Quantities and prices are strings, never JSON numbers. A price is as the CSV printed it, and so is a quantity, without any `$` or comma. On a trade the quantity is the share count, so it also drops a leading minus: a sale printed as `-4` is `4`, and a price printed as `$1,250.00` is `1250.00`. Dates are `YYYY-MM-DD`. Activities keep their sort order. Picks go by symbol in ASCII order, and lots by purchase. None is `null`.
 
 `asOf` is a date. `fund` is a string.
 
@@ -226,9 +261,9 @@ Money fields are integer cents. Quantities and prices are strings, never JSON nu
 
 `bestPick` and `largestDrag` are a symbol string, or `null` when no impact has that sign.
 
-`activities` is an array of normalized rows: `date`, `time` (string or `null`), `type`, `symbol` (string or `null`), `currency`, `quantity` (string or `null`), `unitPrice` (string or `null`), `cash` (integer cents), and `sourceRow` (integer).
+`activities` is an array of normalized rows: `date`, `time` (`HH:MM:SS` or `null`), `type`, `symbol` (string or `null`), `currency`, `quantity` (string or `null`), `unitPrice` (string or `null`), `cash` (integer cents), and `sourceRow` (integer).
 
-the following are the `type` options. `buy` for a buy, `sale` for a sale, `deposit` for a deposit, `withdrawal` for a withdrawal, `dividend` for a dividend, `interest` for interest, and `tax` for tax. An `E_TRFIN` or `CASHBACK` deposit is `deposit`; its source row says which kind it was.
+the following are the `type` options. `buy` for a buy, `sale` for a sale, `deposit` for a deposit, `withdrawal` for a withdrawal, `dividend` for a dividend or a return of capital, `interest` for interest, `tax` for tax, and `fee` for a fee or a refund. Every `MoneyMovement` or `BonusPayment` deposit is `deposit`, and every `MoneyMovement` or `BonusPayment` withdrawal is `withdrawal`; its source row says which kind it was.
 
 `warnings` is an array. Each warning has `code`, `fields`, and `message`. A warning does not stop the run.
 

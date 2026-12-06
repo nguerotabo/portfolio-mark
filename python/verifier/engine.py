@@ -12,12 +12,14 @@ from datetime import date
 from fractions import Fraction
 from typing import Any
 
-from .activities import Activity, dollars_json, is_deposit, normalize, sort_key
+from .activities import Activity, dollars_json, normalize
 from .errors import Refusal
 from .reader import (
     PriceBook,
     RawRow,
     Run,
+    choose_account,
+    read_account,
     read_activities,
     read_distributions,
     read_prices,
@@ -159,7 +161,7 @@ class Replay:
             self._withdraw(act)
         elif act.kind == "dividend":
             self.dividends[act.symbol] = self.dividends.get(act.symbol, 0) + act.cash
-        else:  # interest and tax land on every path, named symbol or not
+        else:  # interest, tax, and fees land on every path, named symbol or not
             self.interest_and_tax += act.cash
 
     def _contribute(self, day: date, amount: Fraction) -> None:
@@ -281,7 +283,7 @@ class Replay:
 
         # Cash outside any lot. With deposits, the unspent deposits stay cash on your account and on
         # the benchmark. Without, every purchase is its own contribution, so that cash nets to zero.
-        # Interest, tax, and withdrawals are the same cash on every path.
+        # Interest, tax, fees, and withdrawals are the same cash on every path.
         unspent = self.deposited - self.spent if self.has_deposit else 0
         every_path = self.interest_and_tax - self.withdrawn
         total_dividends = sum(self.dividends.values())
@@ -369,64 +371,54 @@ def _check_end_of_day(day: date, running: int) -> None:
 
 def _walk(case_dir: str) -> dict[str, Any]:
     raws: list[RawRow] = read_activities(os.path.join(case_dir, "activities.csv"))
+    raws = choose_account(raws, read_account(os.path.join(case_dir, "account.json")))
     run = read_run(os.path.join(case_dir, "run.json"))
     prices = read_prices(os.path.join(case_dir, "prices.csv"))
 
-    ordered = sorted(raws, key=sort_key)
-    has_deposit = any(is_deposit(raw) for raw in ordered)
-    last_activity = sort_key(ordered[-1])[0] if ordered else None
-
-    replay = None
-    if run is not None:
-        by_symbol = read_distributions(os.path.join(case_dir, "distributions.csv"))
-        replay = Replay(run, prices, by_symbol.get(run.fund, {}), has_deposit)
-
     # Each row's own reading rules come first, in file order, before any check across rows.
-    normalized = {raw.line: normalize(raw) for raw in raws}
+    read = (normalize(raw) for raw in raws)
+    activities = sorted((act for act in read if act is not None), key=Activity.sort_key)
+    has_deposit = any(act.kind == "deposit" for act in activities)
+    last_activity = activities[-1].day if activities else None
 
-    activities: list[Activity] = []
-    account = currency = None
+    currency = None
     running = 0
     current_day = None
-    for raw in ordered:
-        act = normalized[raw.line]
+    for act in activities:
         if current_day is not None and act.day != current_day and has_deposit:
             _check_end_of_day(current_day, running)
         current_day = act.day
 
         if act.kind == "withdrawal" and not has_deposit:
-            raise Refusal("withdrawal", {"row": raw.line}, "Withdrawal in a file with no deposits.")
-        # The first row in sort order sets the account and the currency.
-        row_currency, row_account = raw.fields["currency"], raw.fields["account_id"]
+            raise Refusal("withdrawal", {"row": act.row}, "Withdrawal in a file with no deposits.")
+        # The first row in sort order sets the currency.
         if currency is None:
-            currency, account = row_currency, row_account
-        if row_currency != currency:
+            currency = act.currency
+        if act.currency != currency:
             raise Refusal(
                 "currency",
-                {"currency": row_currency, "row": raw.line},
+                {"currency": act.currency, "row": act.row},
                 "Second currency present.",
             )
-        if row_account != account:
-            raise Refusal("account", {"row": raw.line}, "Second account present.")
         running += act.cash
-        activities.append(act)
     if current_day is not None and has_deposit:
         _check_end_of_day(current_day, running)
 
-    if replay is not None:
-        if last_activity is not None and last_activity > run.as_of:
-            raise Refusal(
-                "as-of",
-                {"asOf": run.as_of.isoformat(), "lastActivity": last_activity.isoformat()},
-                "As of date is before last activity.",
-            )
-        for act in activities:
-            replay.apply(act)
-
-    warnings = price_warnings(prices)
     rows = [act.to_dict() for act in activities]
-    if replay is None:
-        return {"activities": rows, "warnings": warnings}
+    if run is None:
+        return {"activities": rows, "warnings": price_warnings(prices)}
+
+    if last_activity is not None and last_activity > run.as_of:
+        raise Refusal(
+            "as-of",
+            {"asOf": run.as_of.isoformat(), "lastActivity": last_activity.isoformat()},
+            "As of date is before last activity.",
+        )
+    by_symbol = read_distributions(os.path.join(case_dir, "distributions.csv"))
+    replay = Replay(run, prices, by_symbol.get(run.fund, {}), has_deposit)
+    for act in activities:
+        replay.apply(act)
+    warnings = price_warnings(prices)
     report = replay.report()
     shortfalls = report.pop("shortfalls")
     report["activities"] = rows

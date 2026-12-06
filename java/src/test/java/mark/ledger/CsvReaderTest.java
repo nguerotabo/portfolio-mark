@@ -43,10 +43,25 @@ final class CsvReaderTest {
   }
 
   @Test
-  void refuseAccountNamesTheRow() {
+  void refuseAccountNamesTheRowAndEveryAccount() {
     CsvReader.Error error = error("refuse-account");
     assertEquals("account", error.code());
     assertEquals(3, error.fields().get("row"));
+    assertEquals(List.of("DEMO", "OTHER"), error.fields().get("accounts"));
+  }
+
+  @Test
+  void aChosenAccountSkipsTheOtherAccountsRowsEvenUnreadableOnes() throws Exception {
+    Path activities =
+        rows(
+            "2026-06-01,,,OTHER,,CorporateAction,CONSOLIDATION,,,Stock A,,,0.5,,,",
+            "2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,,,,5");
+    CsvReader.Error error = assertInstanceOf(CsvReader.Error.class, CsvReader.read(activities));
+    assertEquals("account", error.code());
+    List<Activity> chosen =
+        assertInstanceOf(CsvReader.Success.class, CsvReader.read(activities, "DEMO")).activities();
+    assertEquals(1, chosen.size());
+    assertEquals(3, chosen.get(0).sourceRow());
   }
 
   @Test
@@ -183,27 +198,88 @@ final class CsvReaderTest {
   }
 
   @Test
-  void eTransferOrCashbackWithoutPositiveCashIsAType() throws Exception {
-    CsvReader.Error transfer =
+  void cashAloneSaysWhichWayMoneyWentAndZeroCashIsSkipped() throws Exception {
+    List<Activity> activities =
         assertInstanceOf(
-            CsvReader.Error.class,
-            CsvReader.read(rows("2026-06-01,,,DEMO,,MoneyMovement,E_TRFIN,,,,,CAD,-5.0000,,,-5")));
-    assertEquals("type", transfer.code());
-    assertEquals("E_TRFIN", transfer.fields().get("subType"));
-    assertEquals(2, transfer.fields().get("row"));
+                CsvReader.Success.class,
+                CsvReader.read(
+                    rows(
+                        "2026-06-01,,,DEMO,,BonusPayment,CASHBACK,,,,,CAD,0,,,0",
+                        "2026-06-01,,,DEMO,,MoneyMovement,E_TRFOUT,,,,,CAD,5.0000,,,5",
+                        "2026-06-02,,,DEMO,,MoneyMovement,EFT,,,,,CAD,,,,0.00",
+                        "2026-06-02,,,DEMO,,BonusPayment,CASHBACK,,,,,CAD,,,,-1",
+                        "2026-06-03,,,DEMO,,MoneyMovement,E_TRFIN,,,,,CAD,,,,-1")))
+            .activities();
+    assertEquals(3, activities.size());
+    assertEquals(3, assertInstanceOf(Deposit.class, activities.get(0)).sourceRow());
+    assertEquals(5, assertInstanceOf(Withdrawal.class, activities.get(1)).sourceRow());
+    assertEquals(6, assertInstanceOf(Withdrawal.class, activities.get(2)).sourceRow());
+  }
 
-    CsvReader.Error cashback =
+  @Test
+  void aSpreadsheetNumberReadsWithoutItsDollarSignAndCommas() throws Exception {
+    List<Activity> activities =
         assertInstanceOf(
-            CsvReader.Error.class,
-            CsvReader.read(rows("2026-06-01,,,DEMO,,BonusPayment,CASHBACK,,,,,CAD,0,,,0")));
-    assertEquals("type", cashback.code());
-    assertEquals("CASHBACK", cashback.fields().get("subType"));
+                CsvReader.Success.class,
+                CsvReader.read(
+                    rows(
+                        "2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,,,,\"$1,250.00\"",
+                        "2026-06-01,,,DEMO,,Trade,BUY,,,Stock A,,CAD,1,\"$1,250.00\",$0,"
+                            + "\"-$1,250.00\"")))
+            .activities();
+    assertEquals(125000L, assertInstanceOf(Deposit.class, activities.get(0)).cash());
+    Buy buy = assertInstanceOf(Buy.class, activities.get(1));
+    assertEquals("1250.00", buy.unitPrice());
+    assertEquals(-125000L, buy.cash());
+  }
+
+  @Test
+  void anUnreadableCellRefusesAndNamesTheColumn() throws Exception {
+    assertCell("net_cash_amount", rows("2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,\"1,00\""));
+    assertCell("net_cash_amount", rows("2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,$-5"));
+    assertCell("net_cash_amount", rows("2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,1e3"));
+    assertCell("net_cash_amount", rows("2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,0.001"));
+    assertCell("effective_time", rows("2026-06-01,25:00,,DEMO,,Interest,-,,,,,CAD,,,,1"));
+    assertCell("commission", rows("2026-06-01,,,DEMO,,Trade,BUY,,,Stock A,,CAD,1,10,abc,-10"));
+    assertCell(
+        "transaction_date",
+        file(
+            "transaction_date,account_id,activity_type,activity_sub_type,symbol,currency,"
+                + "quantity,unit_price,net_cash_amount",
+            "2026-06-01 10:00:00,DEMO,Interest,-,,CAD,,,1"));
+  }
+
+  @Test
+  void anyMoneyMovementReadsByItsSignAndARefundIsAFee() throws Exception {
+    List<Activity> activities =
+        assertInstanceOf(
+                CsvReader.Success.class,
+                CsvReader.read(
+                    rows(
+                        "2026-06-01,,,DEMO,,MoneyMovement,,,,,,CAD,,,,5",
+                        "2026-06-02,,,DEMO,,MoneyMovement,WD,,,,,CAD,,,,-5",
+                        "2026-06-03,,,DEMO,,Refund,-,,,,,CAD,,,,1")))
+            .activities();
+    assertEquals(500L, assertInstanceOf(Deposit.class, activities.get(0)).cash());
+    assertEquals(-500L, assertInstanceOf(Withdrawal.class, activities.get(1)).cash());
+    assertEquals(100L, assertInstanceOf(Fee.class, activities.get(2)).cash());
+  }
+
+  private static void assertCell(String column, Path activities) {
+    CsvReader.Error error = assertInstanceOf(CsvReader.Error.class, CsvReader.read(activities));
+    assertEquals("cell", error.code());
+    assertEquals(column, error.fields().get("column"));
+    assertEquals(2, error.fields().get("row"));
   }
 
   private static Path rows(String... rows) throws Exception {
+    return file(HEADER, rows);
+  }
+
+  private static Path file(String header, String... rows) throws Exception {
     Path file = Files.createTempFile("activities", ".csv");
     file.toFile().deleteOnExit();
-    Files.writeString(file, HEADER + "\n" + String.join("\n", rows) + "\n");
+    Files.writeString(file, header + "\n" + String.join("\n", rows) + "\n");
     return file;
   }
 

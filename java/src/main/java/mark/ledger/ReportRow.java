@@ -110,6 +110,17 @@ public record ReportRow(
               tax.quantity(),
               tax.unitPrice(),
               tax.cash());
+      case Fee fee ->
+          row(
+              "fee",
+              fee.sourceRow(),
+              fee.date(),
+              fee.time(),
+              fee.symbol(),
+              fee.currency(),
+              fee.quantity(),
+              fee.unitPrice(),
+              fee.cash());
     };
   }
 

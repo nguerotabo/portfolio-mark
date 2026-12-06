@@ -16,7 +16,7 @@ export type Activity = {
 /** An error or a warning. Its fields are whatever its code names in the spec. */
 export type Notice = {
   code: string;
-  fields: Record<string, number | string>;
+  fields: Record<string, number | string | string[]>;
   message: string;
 };
 

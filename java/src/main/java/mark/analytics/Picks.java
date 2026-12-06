@@ -10,6 +10,7 @@ import mark.ledger.Buy;
 import mark.ledger.CsvReader;
 import mark.ledger.Deposit;
 import mark.ledger.Dividend;
+import mark.ledger.Fee;
 import mark.ledger.Interest;
 import mark.ledger.Sell;
 import mark.ledger.Tax;
@@ -175,6 +176,7 @@ public final class Picks {
         case Withdrawal withdrawal -> withdrawn += -withdrawal.cash();
         case Interest interest -> interestAndTax += interest.cash();
         case Tax tax -> interestAndTax += tax.cash();
+        case Fee fee -> interestAndTax += fee.cash();
         case Dividend dividend -> receiveDividend(dividend, dividendsBySymbol);
       }
     }

@@ -119,21 +119,21 @@ def single_contribution_has_no_timing_gap(report: dict[str, Any]) -> None:
         )
 
 
-def interest_or_tax_moves_every_path_by_the_same_cents(
+def cash_row_moves_every_path_by_the_same_cents(
     before: dict[str, Any], after: dict[str, Any], cents: int
 ) -> None:
-    """Adding an interest or tax row moves all four paths by the same cents, and no step."""
+    """Adding an interest, tax, or fee row moves all four paths by the same cents, and no step."""
     for name in PATHS:
         moved = after["paths"][name] - before["paths"][name]
         if moved != cents:
             raise InvariantBreak(
-                _sentence(interest_or_tax_moves_every_path_by_the_same_cents),
+                _sentence(cash_row_moves_every_path_by_the_same_cents),
                 f"{name} moved {moved} cents, and the row is {cents}",
             )
     for name in STEPS:
         if after["steps"][name] != before["steps"][name]:
             raise InvariantBreak(
-                _sentence(interest_or_tax_moves_every_path_by_the_same_cents),
+                _sentence(cash_row_moves_every_path_by_the_same_cents),
                 f"step {name} changed from {before['steps'][name]} to {after['steps'][name]}",
             )
 

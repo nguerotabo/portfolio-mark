@@ -49,7 +49,11 @@ def run_compare(java: str, folder: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_a_python_crash_is_reported_and_the_next_case_runs(tmp_path: Path) -> None:
-    write_interest(tmp_path / "a-crash", "0.001")
+    write_interest(tmp_path / "a-crash", "1.00")
+    # A close that is not a number. The price file has no cell refusal, so Python crashes.
+    (tmp_path / "a-crash" / "prices.csv").write_text(
+        "symbol,date,close\nFUND,2026-06-01,ten\n", encoding="utf-8"
+    )
     write_interest(tmp_path / "b-ok", "1.00")
     java = stand_in(tmp_path / "java_stub.py", "print('{}')\n")
 
@@ -59,7 +63,7 @@ def test_a_python_crash_is_reported_and_the_next_case_runs(tmp_path: Path) -> No
     assert "Traceback" not in done.stderr
     assert "DIFF" in done.stdout
     assert "a-crash" in done.stdout
-    assert "python: row 2: net_cash_amount is not whole cents" in done.stdout
+    assert "python: Invalid literal for Fraction: 'ten'" in done.stdout
     assert "b-ok" in done.stdout
     assert "0 of 2 cases agree" in done.stdout
 
