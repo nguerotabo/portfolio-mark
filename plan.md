@@ -127,6 +127,7 @@ Both engines' reports are checked against these on every generated ledger. The s
 - Adding an interest, tax, or fee row moves all four paths by the same cents, and no step.
 - Adding a withdrawal moves your account and the benchmark by the same cents, and no pick.
 - With a fund whose close never changes and that pays nothing, a withdrawal that no contribution path is short on moves no step.
+- Splitting one symbol 2-for-1 partway through, with its later quantities doubled and its later prices, closes, and distributions halved, changes no path, step, pick, or warning, exactly.
 
 Hypothesis draws a ledger: one to five symbols, sometimes including the comparison fund itself; deposits, some written as e-Transfers, other routes, or cashback; withdrawals; buys, sales no larger than the shares held, dividends, interest, and fees; sometimes an extra column, a byte-order mark, and the closing line; and a fund with distributions, with a close on every date the ledger needs. When the ledger has deposits, purchases and withdrawals never take cash below zero. A ledger without deposits has no withdrawal. Some share counts and prices are chosen so that a lot's value lands exactly on a half cent, because random values almost never do. The harness writes each ledger as a case, runs both engines, compares every field, and checks every invariant. On a failure, Hypothesis shrinks the ledger. Save that small ledger as a fixture, compute its answer on paper, fix the engine that is wrong, and add an entry to `docs/mistakes.md`.
 
@@ -479,7 +480,7 @@ Stop. No page work this week.
 One page that shows Java's report for any activities CSV, with prices downloaded for that file. The agent builds it. About 6 hours.
 
 1. Upload one activities CSV. The page copies it into a new case folder in the system's temporary directory, never inside the repository. It does not copy `demo/prices.csv`. Java reads it without `run.json`, and the transaction table lists every activity in the report.
-2. The person types a comparison fund and an as-of date. There is no default fund and no default date. The page downloads raw closes (`auto_adjust=False`) and cash distributions for every symbol in the activities file and for that fund, from the first activity date through the as-of date, using the same source as `scripts/fetch-prices`. A symbol that already contains a dot is the Yahoo ticker. Otherwise try `SYMBOL.TO`, then the bare symbol, and keep the first that returns rows. Write `prices.csv`, `distributions.csv` when any symbol paid one, and `SOURCES.md` into that temporary case. `SOURCES.md` names each symbol, the ticker used, the source, and the date of the download. A split inside the window refuses and names the symbol. No close is invented. Then the page writes `run.json` and runs Java again.
+2. The person types a comparison fund and an as-of date. There is no default fund and no default date. The page downloads raw closes (`auto_adjust=False`) and cash distributions for every symbol in the activities file and for that fund, from the first activity date through the as-of date, using the same source as `scripts/fetch-prices`. A symbol that already contains a dot is the Yahoo ticker. Otherwise try `SYMBOL.TO`, then the bare symbol, and keep the first that returns rows. Write `prices.csv`, `distributions.csv` when any symbol paid one, and `SOURCES.md` into that temporary case. `SOURCES.md` names each symbol, the ticker used, the source, and the date of the download. A split inside the window refuses and names the symbol, until the splits block below lifts it. No close is invented. Then the page writes `run.json` and runs Java again.
 3. Show the headline, then the bridge, then the pick impacts. The best pick and the largest drag come from the report. A refusal shows the error's message and the fields it names, and nothing else. A shortfall or a gap that is not a whole number of dollars is still that field, written as text, so the refusal is a report and Java does not crash.
 4. Opening a symbol shows its trace. The lines sum to its impact.
 5. Format cents only in `web/src/money.ts`, with a test for zero, a negative amount, and an amount over a million dollars.
@@ -536,6 +537,20 @@ A rule change, run the way Changing a rule says. Each part reads a row the last 
 Done when both new fixtures match in both engines, compare agrees on generated ledgers, and a two-account file can be compared one account at a time on the page.
 
 Stop. Still no dividend without a symbol, no trade whose cash does not add up, no date with two readings, and no second currency.
+
+### Before the cold run — splits and consolidations
+
+A rule change, run the way Changing a rule says. A split or a consolidation changes a share count without a trade. It lifts the split refusal, for the stocks you hold and for the comparison fund, without changing what any path is worth.
+
+1. The spec puts every share and price on the as-of date's share basis. A close or a distribution is divided by the product of the splits after its date, up to the as-of date, and a trade's share count is multiplied by it. The rest of the replay is unchanged. A price-jump warning takes a split between its two closes out first.
+2. The download stops refusing a split. It un-adjusts the price site's split-adjusted closes and distributions with the symbol's whole split history, so the closes are raw even when a split came after the as-of date, and it writes `splits.csv` (`symbol,date,new_shares,old_shares`) for the splits inside the dates. The page lists the splits it applied.
+3. The export's `CorporateAction` `SPLIT` and `CONSOLIDATION` rows read as `split` rows: no cash, no currency check. The pair of one symbol on one date must match a split in `splits.csv` within 7 days and within one share, or the run refuses with `unmatched-split`. Any other `CorporateAction` still refuses.
+4. Fixtures: `split` is the `sale-quantity-sign` case with a 1-for-10 consolidation of the stock, written as the export's pair of rows, a 2-for-1 split of the fund, and a fund distribution before the fund's split. `refuse-unmatched-split` has the consolidation rows and no `splits.csv`. That makes 41 fixtures.
+5. Java, then Python from the spec diff. The generator adds a variant that splits one stock 2-for-1 partway through, so later quantities double and later prices and closes halve, and checks that every path, step, and pick is unchanged.
+
+Done when both new fixtures match in both engines, the split variant changes nothing on generated ledgers, and an upload with a split compares.
+
+Stop. No in-kind transfer, no symbol change, and no cash in lieu of a fractional share until a real row shows it and the spec names it.
 
 ### 18–24 January — cold run
 

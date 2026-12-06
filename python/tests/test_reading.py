@@ -81,11 +81,53 @@ def test_a_spreadsheet_number_reads_without_its_dollar_sign_and_commas(tmp_path:
     assert (buy["unitPrice"], buy["cash"]) == ("1250.00", -125000)
 
 
+def test_a_split_row_keeps_its_signed_quantity_and_blank_cash_is_zero(tmp_path: Path) -> None:
+    after, before = read(
+        tmp_path,
+        "2026-06-01,,,DEMO,,CorporateAction,SPLIT,,,Stock A,,,2,,,",
+        "2026-06-01,,,DEMO,,CorporateAction,SPLIT,,,Stock A,,,-1,,,0",
+    )["activities"]
+    assert (after["type"], after["quantity"], after["cash"], after["currency"]) == (
+        "split",
+        "2",
+        0,
+        "",
+    )
+    assert before["quantity"] == "-1"
+
+
+@pytest.mark.parametrize(
+    ("code", "fields", "row"),
+    [
+        (
+            "cell",
+            {"row": 2, "column": "net_cash_amount"},
+            "2026-06-01,,,DEMO,,CorporateAction,SPLIT,,,Stock A,,CAD,2,,,5",
+        ),
+        (
+            "cell",
+            {"row": 2, "column": "quantity"},
+            "2026-06-01,,,DEMO,,CorporateAction,CONSOLIDATION,,,Stock A,,,,,,",
+        ),
+        (
+            "type",
+            {"row": 2, "type": "CorporateAction", "subType": "SPLIT"},
+            "2026-06-01,,,DEMO,,CorporateAction,SPLIT,,,,,,2,,,",
+        ),
+    ],
+)
+def test_a_split_row_needs_no_cash_a_symbol_and_a_number_of_shares(
+    tmp_path: Path, code: str, fields: dict, row: str
+) -> None:
+    error = read(tmp_path, row)["error"]
+    assert (error["code"], error["fields"]) == (code, fields)
+
+
 def test_a_chosen_account_skips_the_other_accounts_rows_even_unreadable_ones(
     tmp_path: Path,
 ) -> None:
     rows = (
-        "2026-06-01,,,OTHER,,CorporateAction,CONSOLIDATION,,,Stock A,,,0.5,,,",
+        "2026-06-01,,,OTHER,,CorporateAction,MERGER,,,Stock A,,,0.5,,,",
         "2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,,,,5",
     )
     error = read(tmp_path, *rows)["error"]

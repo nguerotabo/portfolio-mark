@@ -7,6 +7,8 @@ import { saveReport, withFallback } from "../../../server/saved";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const FUND = /^[A-Z0-9][A-Z0-9.-]{0,19}$/;
+// Before the download there are no closes and no splits.csv.
+const NEEDS_DOWNLOAD = ["missing-close", "unmatched-split"];
 
 type Body = {
   asOf?: unknown;
@@ -16,8 +18,8 @@ type Body = {
 
 /**
  * Downloads closes for an upload's symbols and the chosen fund, writes run.json, and returns
- * Java's report. Java makes every refusal except a split, which the download refuses. A full
- * report is saved, and shown only when Java cannot run.
+ * Java's report. Java makes every refusal. A full report is saved, and shown only when Java
+ * cannot run.
  */
 export async function POST(request: Request): Promise<Response> {
   const body = (await request.json().catch(() => null)) as Body | null;
@@ -61,7 +63,7 @@ export async function POST(request: Request): Promise<Response> {
     return failed({ problem: "The file has no activities to compare." }, 400);
   }
 
-  // A refusal other than a missing close does not depend on prices, such as an as-of date
+  // A refusal other than these two does not depend on the download, such as an as-of date
   // before the last activity. Java says so before anything is downloaded.
   await writeRun(folder, asOf, fund);
   const unpriced = await runJava(folder);
@@ -70,7 +72,7 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (
     isRefusal(unpriced.report) &&
-    unpriced.report.error.code !== "missing-close"
+    !NEEDS_DOWNLOAD.includes(unpriced.report.error.code)
   ) {
     return respond({ report: unpriced.report });
   }
@@ -91,10 +93,6 @@ export async function POST(request: Request): Promise<Response> {
   if ("problem" in download) {
     await clearRun(folder);
     return failed(download, 502);
-  }
-  if ("splits" in download) {
-    await clearRun(folder);
-    return respond({ splits: download.splits });
   }
   const java = await runJava(folder);
   if ("problem" in java) {

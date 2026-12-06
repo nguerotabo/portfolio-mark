@@ -18,6 +18,7 @@ from invariants import (
     single_contribution_has_no_timing_gap,
     split_buy_moves_each_path_by_at_most_one_cent_per_extra_lot,
     twin_has_zero_impact,
+    two_for_one_split_changes_nothing,
     withdrawal_moves_account_and_benchmark_by_the_same_cents_and_no_pick,
 )
 from ledgers import (
@@ -29,6 +30,7 @@ from ledgers import (
     end_of_day_cash_stays_non_negative,
     render,
     split_buy,
+    stock_split,
     swap_rows,
 )
 
@@ -98,6 +100,10 @@ def _variants(drawn: Drawn) -> list[tuple[str, Ledger, str]]:
     charged = add_cash_row(drawn.ledger, "fee", Decimal("-2"))
     if end_of_day_cash_stays_non_negative(charged):
         found.append(("06-fee", charged, "fee"))
+    if drawn.stock_split is not None:
+        found.append(
+            ("07-stock-split", stock_split(drawn.ledger, *drawn.stock_split), "stock-split")
+        )
     return found
 
 
@@ -173,6 +179,8 @@ def check_drawn(drawn: Drawn) -> None:
                 )
                 if drawn.flat_fund and not _short(withdrawn):
                     flat_fund_withdrawal_moves_no_step(base, withdrawn)
+            if "stock-split" in by_role:
+                two_for_one_split_changes_nothing(base, by_role["stock-split"])
         except InvariantBreak as problem:
             _fail(drawn.ledger, str(problem))
     finally:

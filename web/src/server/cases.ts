@@ -7,7 +7,13 @@ const PREFIX = "portfolio-mark-";
 // mkdtemp adds six letters and digits to the prefix.
 const CASE_ID = /^portfolio-mark-[A-Za-z0-9]{6}$/;
 const ACCOUNT_FILE = "account.json";
-const RUN_FILES = ["run.json", "prices.csv", "distributions.csv", "SOURCES.md"];
+const RUN_FILES = [
+  "run.json",
+  "prices.csv",
+  "distributions.csv",
+  "splits.csv",
+  "SOURCES.md",
+];
 const UPLOAD_FILE = "upload.json";
 
 /** Which file a case came from, and when. Java does not read it. */

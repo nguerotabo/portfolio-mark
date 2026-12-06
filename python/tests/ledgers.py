@@ -49,6 +49,7 @@ TYPES = {
         "interest": ("Interest", "-"),
         "tax": ("Tax", "NRT"),
         "fee": ("Fee", "FEE"),
+        "split": ("CorporateAction", "SPLIT"),
     },
     "export": {
         "deposit": ("MoneyMovement", "AFT_IN"),
@@ -61,12 +62,13 @@ TYPES = {
         "interest": ("Interest", "FPLINT"),
         "tax": ("NonResidentTax", "-"),
         "fee": ("Fee", "DCTFEE"),
+        "split": ("CorporateAction", "SPLIT"),
     },
 }
 EXTRA_COLUMN = ("account_name", "Demo account")
 CLOSING_LINE = '"As of 2024-01-20 18:40 GMT-05:00"'
 # Another account's row the readers would refuse, which account.json makes them skip.
-OTHER_ACCOUNT_ROW = "2024-01-08,,,OTHER,,CorporateAction,CONSOLIDATION,,,Stock X,,,0.5,,,"
+OTHER_ACCOUNT_ROW = "2024-01-08,,,OTHER,,CorporateAction,MERGER,,,Stock X,,,0.5,,,"
 START = date(2024, 1, 8)
 
 
@@ -108,9 +110,10 @@ def whole_cents(amount: Decimal) -> bool:
 class Row:
     day: int
     time: str
-    kind: str  # deposit, transfer, cashback, withdrawal, buy, sell, dividend, interest, tax, fee
+    kind: str  # deposit, transfer, cashback, withdrawal, buy, sell, dividend, interest, tax, fee,
+    # split
     symbol: str
-    shares: Decimal
+    shares: Decimal  # signed on a split row: the shares after, or minus the shares before
     price: Decimal
     cash: Decimal
 
@@ -126,6 +129,8 @@ class Ledger:
     # "plain" is the current header. "export" adds a byte-order mark, an extra column, a blank line
     # and the closing line, and writes other type and sub-type names that read the same.
     style: str = "plain"
+    # (symbol, day): a 2-for-1 split, written to splits.csv.
+    splits: tuple[tuple[str, int], ...] = ()
 
     def close_on(self, symbol: str) -> tuple[Decimal, ...]:
         for name, series in self.closes:
@@ -146,6 +151,8 @@ class Drawn:
     twin_symbol: str | None
     # The day and dollars of a withdrawal the withdrawal sentences add. None without deposits.
     extra_withdrawal: tuple[int, Decimal] | None = None
+    # The symbol and day of the 2-for-1 split the split sentence adds.
+    stock_split: tuple[str, int] | None = None
 
 
 def _walk(draw: st.DrawFn, count: int, *, flat: bool, falling: bool = False) -> tuple[Decimal, ...]:
@@ -370,6 +377,14 @@ def draw_twin(draw: st.DrawFn, days: tuple[date, ...]) -> Drawn:
 def ledgers(draw: st.DrawFn) -> Drawn:
     """The Checks strategy. Each kind is a shape one of the sentences talks about, and every kind
     is something both engines have to agree on."""
+    drawn = draw(_drawn_book())
+    symbols = [symbol for symbol, _series in drawn.ledger.closes]
+    split = (draw(st.sampled_from(symbols)), draw(st.integers(1, drawn.ledger.as_of)))
+    return replace(drawn, stock_split=split)
+
+
+@st.composite
+def _drawn_book(draw: st.DrawFn) -> Drawn:
     days = trading_days(8)
     kinds = ("moving", "moving", "flat", "single", "twin", "half", "withdrawing")
     kind = draw(st.sampled_from(kinds))
@@ -408,6 +423,44 @@ def split_buy(ledger: Ledger, index: int) -> Ledger:
         _buy(row.day, row.time, row.symbol, right, row.price),
     ]
     return replace(ledger, rows=tuple(rows))
+
+
+def stock_split(ledger: Ledger, symbol: str, day: int) -> Ledger:
+    """`symbol` splits 2-for-1 on `day`. From that day, its trades have twice the shares at half the
+    price, so the same cash, and its closes and distributions are halved. The export's two rows
+    record the shares held the day before, and none are written when there were none."""
+    held = Decimal(0)
+    rows: list[Row] = []
+    for row in ledger.rows:
+        trade = row.kind in ("buy", "sell") and row.symbol == symbol
+        if trade and row.day < day:
+            held += row.shares if row.kind == "buy" else -row.shares
+        if trade and row.day >= day:
+            row = replace(row, shares=row.shares * 2, price=row.price / 2)
+        rows.append(row)
+    if held:
+        rows += [
+            Row(day, "", "split", symbol, held * 2, Decimal(0), Decimal(0)),
+            Row(day, "", "split", symbol, -held, Decimal(0), Decimal(0)),
+        ]
+    closes = []
+    for name, series in ledger.closes:
+        if name == symbol:
+            series = tuple(
+                close / 2 if index >= day else close for index, close in enumerate(series)
+            )
+        closes.append((name, series))
+    distribution = ledger.distribution
+    paid_after = ledger.distribution_day is not None and ledger.distribution_day >= day
+    if distribution is not None and symbol == FUND and paid_after:
+        distribution /= 2
+    return replace(
+        ledger,
+        closes=tuple(closes),
+        distribution=distribution,
+        rows=tuple(rows),
+        splits=ledger.splits + ((symbol, day),),
+    )
 
 
 def swap_rows(ledger: Ledger, first: int, second: int) -> Ledger:
@@ -479,6 +532,10 @@ def render(ledger: Ledger) -> dict[str, str]:
         files["distributions.csv"] = (
             f"symbol,ex_date,amount_per_share\n{FUND},{ex_date},{plain(ledger.distribution)}\n"
         )
+    if ledger.splits:
+        lines = ["symbol,date,new_shares,old_shares"]
+        lines += [f"{symbol},{ledger.days[day].isoformat()},2,1" for symbol, day in ledger.splits]
+        files["splits.csv"] = "\n".join(lines) + "\n"
     if ledger.style == "export":
         files["account.json"] = '{"account": "' + ACCOUNT + '"}\n'
     return files
@@ -532,6 +589,26 @@ def _activity(ledger: Ledger, row: Row) -> list[str]:
     elif row.kind in ("dividend", "transfer", "cashback", "withdrawal"):
         # The quantity column copies the cash and is ignored.
         quantity = plain(row.cash)
+    elif row.kind == "split":
+        # The export prints no currency and no cash on a split row.
+        return [
+            ledger.days[row.day].isoformat(),
+            row.time,
+            "",
+            ACCOUNT,
+            "",
+            kind[0],
+            kind[1],
+            "",
+            "",
+            row.symbol,
+            "",
+            "",
+            plain(row.shares),
+            "",
+            "",
+            "",
+        ]
     fields = [
         ledger.days[row.day].isoformat(),
         row.time,

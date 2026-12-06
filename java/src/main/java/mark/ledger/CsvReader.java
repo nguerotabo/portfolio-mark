@@ -27,8 +27,8 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
    * refuse-currency, refuse-account, refuse-type, refuse-withdrawal, refuse-cash,
    * refuse-cash-below-zero, refuse-as-of, refuse-dividend-symbol, withdrawal, deposit-sub-types,
    * sale-quantity-sign, fractional-gap, fractional-shortfall, unknown-type-blank-cash,
-   * export-formats, older-header, more-sub-types, refuse-cell, transfer-in-kind, reversals, and
-   * account-choice.
+   * export-formats, older-header, more-sub-types, refuse-cell, transfer-in-kind, reversals,
+   * account-choice, split, and refuse-unmatched-split.
    */
   public static CsvReader read(Path activitiesCsv) {
     return read(activitiesCsv, null);
@@ -98,7 +98,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     String symbol = emptyAsNull(cell(columns, cells, "symbol"));
     RowKind kind = kind(type, subType);
     boolean cashOnly = kind == RowKind.MONEY_MOVEMENT || kind == RowKind.BONUS;
-    if (kind == null || cashOnly && symbol != null) {
+    if (kind == null || cashOnly && symbol != null || kind == RowKind.SPLIT && symbol == null) {
       return bad(unknownType(type, subType, sourceRow));
     }
 
@@ -110,6 +110,9 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     LocalTime time = time(timeText);
     if (time == null && !timeText.isEmpty()) {
       return bad(badCell(sourceRow, "effective_time"));
+    }
+    if (kind == RowKind.SPLIT) {
+      return splitRow(columns, cells, sourceRow, date, time, symbol);
     }
     BigDecimal dollars = decimal(cell(columns, cells, "net_cash_amount"));
     if (dollars == null || dollars.stripTrailingZeros().scale() > 2) {
@@ -125,6 +128,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     String unitPrice = plain(emptyAsNull(cell(columns, cells, "unit_price")));
 
     switch (kind) {
+      case SPLIT -> throw new IllegalStateException("A split row is read by splitRow");
       case BUY, SELL -> {
         boolean buy = kind == RowKind.BUY;
         if (decimal(quantity) == null) {
@@ -207,6 +211,33 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     throw new IllegalStateException("Unhandled kind " + kind);
   }
 
+  /** A split row: a signed share count, blank or zero cash, and no currency check. */
+  private static ReadPiece splitRow(
+      Map<String, Integer> columns,
+      List<String> cells,
+      int sourceRow,
+      LocalDate date,
+      LocalTime time,
+      String symbol) {
+    String cashText = cell(columns, cells, "net_cash_amount");
+    BigDecimal dollars = cashText.isEmpty() ? BigDecimal.ZERO : decimal(cashText);
+    if (dollars == null || dollars.signum() != 0) {
+      return bad(badCell(sourceRow, "net_cash_amount"));
+    }
+    String quantity = cell(columns, cells, "quantity");
+    if (decimal(quantity) == null) {
+      return bad(badCell(sourceRow, "quantity"));
+    }
+    String currency = cell(columns, cells, "currency");
+    String unitPrice = plain(emptyAsNull(cell(columns, cells, "unit_price")));
+    return ok(
+        new Split(sourceRow, date, time, symbol, currency, plain(quantity), unitPrice, 0),
+        cell(columns, cells, "account_id"),
+        currency,
+        BigDecimal.ZERO,
+        false);
+  }
+
   /** How a row is read, from its type alone. Null when this version cannot read the row. */
   private static RowKind kind(String type, String subType) {
     return switch (type) {
@@ -222,6 +253,11 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
       case "Interest" -> RowKind.INTEREST;
       case "Tax", "NonResidentTax" -> RowKind.TAX;
       case "Fee", "Refund" -> RowKind.FEE;
+      case "CorporateAction" ->
+          switch (subType) {
+            case "SPLIT", "CONSOLIDATION" -> RowKind.SPLIT;
+            default -> null;
+          };
       default -> null;
     };
   }
@@ -310,6 +346,10 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
             "withdrawal",
             fields("row", withdrawal.sourceRow()),
             "Withdrawal at row " + withdrawal.sourceRow() + " in a file with no deposits.");
+      }
+      if (piece.activity() instanceof Split) {
+        day = date;
+        continue;
       }
       if (currency == null) {
         currency = piece.currency();
@@ -540,7 +580,8 @@ enum RowKind {
   DIVIDEND,
   INTEREST,
   TAX,
-  FEE
+  FEE,
+  SPLIT
 }
 
 record ReadPiece(

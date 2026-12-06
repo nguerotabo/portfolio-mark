@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import mark.analytics.Splits;
 import mark.ledger.Activity;
 import mark.ledger.CsvReader;
 import mark.market.Market;
@@ -67,6 +68,10 @@ public sealed interface CaseRead
                 "as-of",
                 Map.of("asOf", asOfDate.toString(), "lastActivity", last.toString()),
                 "As-of date " + asOfDate + " is before the last activity " + last + "."));
+      }
+      CsvReader.Error unmatched = Splits.unmatched(rows, market);
+      if (unmatched != null) {
+        return new Refused(unmatched);
       }
       return new WithRun(rows, List.copyOf(warnings), asOfDate, fund.asText(), market);
     } catch (IOException ex) {

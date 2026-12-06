@@ -121,6 +121,17 @@ public record ReportRow(
               fee.quantity(),
               fee.unitPrice(),
               fee.cash());
+      case Split split ->
+          row(
+              "split",
+              split.sourceRow(),
+              split.date(),
+              split.time(),
+              split.symbol(),
+              split.currency(),
+              split.quantity(),
+              split.unitPrice(),
+              split.cash());
     };
   }
 

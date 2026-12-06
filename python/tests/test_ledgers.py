@@ -16,6 +16,7 @@ from ledgers import (
     render,
     split_buy,
     spreadsheet,
+    stock_split,
     trading_days,
     whole_cents,
     withdrawal_room,
@@ -76,6 +77,23 @@ def test_e_transfers_cashback_and_withdrawals_render_as_the_export_does() -> Non
     assert lines[5].endswith(",14:00:00,,DEMO,,MoneyMovement,EFT,,,,,CAD,-7.5,,,-7.5")
 
 
+def test_a_stock_split_doubles_later_shares_halves_later_prices_and_writes_its_rows() -> None:
+    ledger = _cash_ledger()
+    stock = ("S1", tuple(Decimal("10") for _ in ledger.days))
+    split = stock_split(replace(ledger, closes=ledger.closes + (stock,)), "S1", 2)
+    buys = [row for row in split.rows if row.kind == "buy"]
+    assert [(row.shares, row.price, row.cash) for row in buys] == [
+        (Decimal(6), Decimal("10"), Decimal("-60")),
+        (Decimal(6), Decimal("5"), Decimal("-30")),
+    ]
+    assert split.close_on("S1") == (Decimal(10), Decimal(10), Decimal(5), Decimal(5))
+    files = render(split)
+    assert files["splits.csv"] == "symbol,date,new_shares,old_shares\nS1,2024-01-10,2,1\n"
+    lines = files["activities.csv"].splitlines()
+    assert lines[-2] == "2024-01-10,,,DEMO,,CorporateAction,SPLIT,,,S1,,,12,,,"
+    assert lines[-1] == "2024-01-10,,,DEMO,,CorporateAction,SPLIT,,,S1,,,-6,,,"
+
+
 def test_spreadsheet_money_has_a_dollar_sign_and_quoted_thousands() -> None:
     assert spreadsheet(Decimal("-60")) == "-$60"
     assert spreadsheet(Decimal("1234.5")) == '"$1,234.5"'
@@ -86,5 +104,5 @@ def test_an_export_style_case_chooses_its_account_past_another_accounts_row() ->
     files = render(replace(_cash_ledger(), style="export"))
     assert files["account.json"] == '{"account": "DEMO"}\n'
     lines = files["activities.csv"].splitlines()
-    assert ",OTHER,Other account,,CorporateAction,CONSOLIDATION," in lines[1]
+    assert ",OTHER,Other account,,CorporateAction,MERGER," in lines[1]
     assert lines[3].endswith(",CAD,6,$10,0,-$60")

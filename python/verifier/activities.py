@@ -34,6 +34,7 @@ _KINDS = {
     "Tax": "tax",
 }
 _TRADES = {"BUY": "buy", "SELL": "sale"}
+_SPLITS = {"CONSOLIDATION": "split", "SPLIT": "split"}
 
 
 def dollars_json(amount: Fraction) -> int | str:
@@ -62,14 +63,14 @@ class Activity:
     row: int
     day: date
     time: time | None
-    kind: str  # buy, sale, deposit, withdrawal, dividend, interest, tax, fee
+    kind: str  # buy, sale, deposit, withdrawal, dividend, interest, tax, fee, split
     symbol: str  # empty on a pure cash row
     currency: str
     account: str
     quantity: str | None
     unit_price: str | None
     cash: int  # signed whole cents
-    shares: Fraction  # zero on every row that is not a trade
+    shares: Fraction  # the trade's share count, the split row's signed count, else zero
 
     def sort_key(self) -> tuple[date, bool, time, int]:
         # A row with no time sorts before every timed row on its date. Then file order.
@@ -140,6 +141,29 @@ def _check_trade_cash(
         raise Refusal("cash", {"row": raw.line, "gap": dollars_json(gap)}, "Cash is wrong.")
 
 
+def _split(raw: RawRow, day: date, clock: time | None) -> Activity:
+    """A split row: blank or zero cash, a signed share count, no currency check."""
+    fields = raw.fields
+    if fields["net_cash_amount"] and _number(fields["net_cash_amount"]) != 0:
+        raise _bad_cell(raw, "net_cash_amount")
+    count = _number(fields["quantity"])
+    if count is None:
+        raise _bad_cell(raw, "quantity")
+    return Activity(
+        row=raw.line,
+        day=day,
+        time=clock,
+        kind="split",
+        symbol=fields["symbol"],
+        currency=fields["currency"],
+        account=fields["account_id"],
+        quantity=_plain(fields["quantity"]),
+        unit_price=_plain(fields["unit_price"]) or None,
+        cash=0,
+        shares=count,
+    )
+
+
 def normalize(raw: RawRow) -> Activity | None:
     """Apply one row's own reading rules, in the spec's order: its type, its cells, a dividend's
     symbol, a trade's cash. None for a zero-cash movement or bonus, which is skipped. Currency is
@@ -147,9 +171,14 @@ def normalize(raw: RawRow) -> Activity | None:
     fields = raw.fields
     activity_type, sub = fields["activity_type"], fields["activity_sub_type"]
     symbol = fields["symbol"]
-    kind = _TRADES.get(sub) if activity_type == "Trade" else _KINDS.get(activity_type)
+    if activity_type == "Trade":
+        kind = _TRADES.get(sub)
+    elif activity_type == "CorporateAction":
+        kind = _SPLITS.get(sub)
+    else:
+        kind = _KINDS.get(activity_type)
     cash_only = kind in ("money", "bonus")
-    if kind is None or (cash_only and symbol):
+    if kind is None or (cash_only and symbol) or (kind == "split" and not symbol):
         raise _unknown_type(raw)
 
     day = _date(fields["effective_date"])
@@ -160,6 +189,8 @@ def normalize(raw: RawRow) -> Activity | None:
         clock = _time(fields["effective_time"])
         if clock is None:
             raise _bad_cell(raw, "effective_time")
+    if kind == "split":
+        return _split(raw, day, clock)
     dollars = _number(fields["net_cash_amount"])
     if dollars is None or (dollars * 100).denominator != 1:
         raise _bad_cell(raw, "net_cash_amount")

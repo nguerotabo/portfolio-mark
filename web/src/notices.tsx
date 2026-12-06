@@ -1,4 +1,4 @@
-import type { Failure, Split } from "./api";
+import type { Failure } from "./api";
 import type { Notice } from "./report";
 import { Fragment, type ReactNode } from "react";
 
@@ -23,7 +23,7 @@ const WHY_TYPE: Record<string, string> = {
   BonusPayment:
     "A bonus that names a stock pays in shares, not cash, and this version cannot replay that yet.",
   CorporateAction:
-    "A corporate action, such as a consolidation or a split, changes how many shares you hold without a trade, and this version cannot replay that yet.",
+    "Splits and consolidations are read, but another corporate action, such as a merger or a symbol change, changes your shares in a way this version cannot replay yet.",
   MoneyMovement:
     "A money movement that names a stock moves shares, not cash, for example shares transferred in from another institution.",
 };
@@ -84,15 +84,15 @@ const HELP: Record<string, (fields: Fields) => Help> = {
     title: "A price jumped",
     todo: "Check that the move is real.",
   }),
-  split: ({ date, ratio, symbol, ticker }) => ({
-    explain: `${symbol} (${ticker}) split on ${date}, ratio ${ratio}. This version does not handle splits, so nothing was compared.`,
-    title: "A stock split inside your dates",
-    todo: `If all your activity is before ${date}, an as-of date before it avoids the split.`,
-  }),
   type: ({ row, subType, type }) => ({
     explain: `Line ${row} is a ${type === "" ? "(blank)" : type} row with the sub-type ${subType === "" ? "(blank)" : subType}. ${WHY_TYPE[String(type)] ?? "This version does not know that kind of row."}`,
     title: "A kind of row this version cannot read yet",
-    todo: "This version reads buys, sales, money moving in or out by any route (EFT, Interac e-Transfer, AFT, wire, or a transfer of cash), bonuses such as cashback, dividends, returns of capital, interest, tax, and fees. It cannot yet read a row that changes your shares without a trade, so a file holding one cannot be compared.",
+    todo: "This version reads buys, sales, money moving in or out by any route (EFT, Interac e-Transfer, AFT, wire, or a transfer of cash), bonuses such as cashback, dividends, returns of capital, interest, tax, fees, splits, and consolidations. It cannot yet read another row that changes your shares without a trade, so a file holding one cannot be compared.",
+  }),
+  "unmatched-split": ({ date, row, symbol }) => ({
+    explain: `Line ${row} starts a split or consolidation of ${symbol} on ${date}, but the price source has no split of ${symbol} within 7 days of that date that turns the shares before into the shares after. Without it, the shares and the closes before that date cannot be lined up with the ones after.`,
+    title: "A split the price source does not know",
+    todo: "Check that the symbol is the one the price source uses. If the source is missing the split, this file cannot be compared yet.",
   }),
   withdrawal: ({ row }) => ({
     explain: `Line ${row} takes money out of the account, but the file has no deposits, so nothing in it shows where that money came from.`,
@@ -115,12 +115,10 @@ const LABELS: Record<string, string> = {
   lastActivity: "Last activity",
   path: "Plan",
   previousDate: "Previous close",
-  ratio: "Ratio",
   row: "Line in your CSV",
   shortfall: "Shortfall",
   subType: "Sub-type",
   symbol: "Symbol",
-  ticker: "Ticker",
   type: "Type",
 };
 
@@ -192,28 +190,6 @@ export function Warnings({ warnings }: { warnings: Notice[] }) {
         );
       })}
     </section>
-  );
-}
-
-export function SplitRefusals({ splits }: { splits: Split[] }) {
-  return (
-    <>
-      {splits.map((split) => (
-        <Refused
-          key={`${split.symbol} ${split.date}`}
-          notice={{
-            code: "split",
-            fields: {
-              date: split.date,
-              ratio: split.ratio,
-              symbol: split.symbol,
-              ticker: split.ticker,
-            },
-            message: `${split.symbol} split inside the dates, and splits are not supported. Nothing was compared.`,
-          }}
-        />
-      ))}
-    </>
   );
 }
 

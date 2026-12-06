@@ -30,6 +30,9 @@ public final class Market {
 
   public record Distribution(String symbol, LocalDate exDate, String amountPerShare) {}
 
+  /** On {@code date}, every {@code oldShares} shares of {@code symbol} became {@code newShares}. */
+  public record Split(String symbol, LocalDate date, long newShares, long oldShares) {}
+
   public record Warning(String code, Map<String, Object> fields, String message) {}
 
   public sealed interface Lookup permits Found, Missing {}
@@ -46,7 +49,17 @@ public final class Market {
     }
   }
 
-  public record Book(List<Close> closes, List<Distribution> distributions, List<Warning> warnings) {
+  public record Book(
+      List<Close> closes,
+      List<Distribution> distributions,
+      List<Split> splits,
+      List<Warning> warnings) {
+
+    /** A book with no splits. */
+    public Book(List<Close> closes, List<Distribution> distributions, List<Warning> warnings) {
+      this(closes, distributions, List.of(), warnings);
+    }
+
     /**
      * The close on {@code tradeDate}, or the earliest later close at most 7 days after it. A close
      * on the 7th day counts. When that close is after {@code asOf}, the valuation close is used.
@@ -105,14 +118,45 @@ public final class Market {
   public static Book read(Path caseFolder) {
     Path prices = caseFolder.resolve("prices.csv");
     Path distributions = caseFolder.resolve("distributions.csv");
+    Path splitsFile = caseFolder.resolve("splits.csv");
     List<Priced> priced = Files.exists(prices) ? readPrices(prices) : List.of();
     List<Distribution> paid =
         Files.exists(distributions) ? readDistributions(distributions) : List.of();
+    List<Split> splits = Files.exists(splitsFile) ? readSplits(splitsFile) : List.of();
     List<Close> closes = new ArrayList<>();
     for (Priced row : priced) {
       closes.add(new Close(row.symbol(), row.date(), row.close()));
     }
-    return new Book(List.copyOf(closes), List.copyOf(paid), List.copyOf(priceJumps(priced)));
+    return new Book(
+        List.copyOf(closes),
+        List.copyOf(paid),
+        List.copyOf(splits),
+        List.copyOf(priceJumps(priced, splits)));
+  }
+
+  private static List<Split> readSplits(Path file) {
+    List<String> lines = readLines(file);
+    Map<String, Integer> columns =
+        header(file, lines, List.of("symbol", "date", "new_shares", "old_shares"));
+    List<Split> rows = new ArrayList<>();
+    for (int i = 1; i < lines.size(); i++) {
+      if (lines.get(i).isBlank()) {
+        continue;
+      }
+      List<String> cells = split(lines.get(i));
+      long newShares = Long.parseLong(cell(columns, cells, "new_shares"));
+      long oldShares = Long.parseLong(cell(columns, cells, "old_shares"));
+      if (newShares <= 0 || oldShares <= 0) {
+        throw new IllegalArgumentException("Split share counts must be above zero in " + file);
+      }
+      rows.add(
+          new Split(
+              cell(columns, cells, "symbol"),
+              LocalDate.parse(cell(columns, cells, "date")),
+              newShares,
+              oldShares));
+    }
+    return rows;
   }
 
   private static List<Priced> readPrices(Path file) {
@@ -158,7 +202,12 @@ public final class Market {
     return rows;
   }
 
-  private static List<Warning> priceJumps(List<Priced> priced) {
+  /**
+   * A close more than 20% from the previous one, at most 7 days earlier. Each split after the
+   * previous close and on or before the current one is taken out first: the previous close times
+   * old shares is compared with the current close times new shares.
+   */
+  private static List<Warning> priceJumps(List<Priced> priced, List<Split> splits) {
     Map<String, List<Priced>> bySymbol = new LinkedHashMap<>();
     for (Priced row : priced) {
       bySymbol.computeIfAbsent(row.symbol(), key -> new ArrayList<>()).add(row);
@@ -175,6 +224,14 @@ public final class Market {
         }
         BigDecimal before = new BigDecimal(previous.close());
         BigDecimal now = new BigDecimal(current.close());
+        for (Split split : splits) {
+          if (split.symbol().equals(current.symbol())
+              && split.date().isAfter(previous.date())
+              && !split.date().isAfter(current.date())) {
+            before = before.multiply(BigDecimal.valueOf(split.oldShares()));
+            now = now.multiply(BigDecimal.valueOf(split.newShares()));
+          }
+        }
         if (now.subtract(before).abs().compareTo(before.abs().multiply(TWENTY_PERCENT)) > 0) {
           warnings.add(
               new Warning(

@@ -158,6 +158,18 @@ def withdrawal_moves_account_and_benchmark_by_the_same_cents_and_no_pick(
         )
 
 
+def two_for_one_split_changes_nothing(before: dict[str, Any], after: dict[str, Any]) -> None:
+    """Splitting one symbol 2-for-1 partway through, with its later quantities doubled and its
+    later prices, closes, and distributions halved, changes no path, step, pick, or warning,
+    exactly."""
+    for name in ("paths", "steps", "headline", "picks", "bestPick", "largestDrag", "warnings"):
+        if after[name] != before[name]:
+            raise InvariantBreak(
+                _sentence(two_for_one_split_changes_nothing),
+                f"{name} changed from {before[name]} to {after[name]}",
+            )
+
+
 def flat_fund_withdrawal_moves_no_step(before: dict[str, Any], after: dict[str, Any]) -> None:
     """With a fund whose close never changes and that pays nothing, a withdrawal that no
     contribution path is short on moves no step."""
