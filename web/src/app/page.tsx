@@ -175,155 +175,169 @@ export default function Page() {
   }
 
   return (
-    <main>
-      <header className="top">
-        <h1>Portfolio Mark</h1>
-        <p className="muted">
-          Did your stock picks beat a simple fund you choose, with the same
-          money on the same dates? And which picks made the difference?
-        </p>
+    <>
+      <header className="masthead">
+        <div className="wrap masthead-inner">
+          <span className="wordmark">Portfolio Mark</span>
+          <span className="masthead-note">
+            Your picks against a fund you choose
+          </span>
+        </div>
       </header>
-
-      {fixture !== null || failure?.at === "fixture" ? (
-        <section className="card banner">
-          <p>
-            {fixture === null ? (
-              "A fixture"
-            ) : (
-              <>
-                Fixture <code>{fixture.name}</code>
-              </>
-            )}
-            , run with its committed prices. Nothing was downloaded.{" "}
-            <a href="/">Upload a file instead.</a>
+      <main className="wrap">
+        <section className="intro">
+          <h1>Did your stock picks beat a simple fund?</h1>
+          <p className="muted">
+            The same money, on the same dates, in a fund you choose. And which
+            picks made the difference.
           </p>
         </section>
-      ) : (
-        <>
-          <Step
-            done={read !== null}
-            number={1}
-            open
-            title="Upload your activities"
-          >
-            <label
-              className={`drop${dragging ? " over" : ""}${uploaded === null ? "" : " compact"}`}
-              onDragLeave={() => setDragging(false)}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragging(true);
-              }}
-              onDrop={drop}
-            >
-              <input
-                accept=".csv,text/csv"
-                className="file"
-                disabled={busy !== null}
-                onChange={(event) => {
-                  chooseFile(event.target.files?.[0]);
-                  event.target.value = "";
-                }}
-                type="file"
-              />
-              {uploaded === null ? (
-                <>
-                  <span className="drop-main">
-                    Choose your activities CSV, or drop it here
-                  </span>
-                  <span className="small muted">
-                    Wealthsimple&apos;s activities export, for one account or
-                    several. The file is copied to a temporary folder on the
-                    computer running this page. Only its stock symbols leave it,
-                    to download prices.
-                  </span>
-                </>
+
+        {fixture !== null || failure?.at === "fixture" ? (
+          <section className="card banner">
+            <p>
+              {fixture === null ? (
+                "A fixture"
               ) : (
-                <span>
-                  Using <strong>{uploaded.fileName}</strong>
-                  {uploaded.account === undefined ? null : (
-                    <>
-                      , account <strong>{uploaded.account}</strong>
-                    </>
-                  )}
-                  . <span className="link">Choose another file</span>
-                </span>
+                <>
+                  Fixture <code>{fixture.name}</code>
+                </>
               )}
-            </label>
-            {busyAt("upload")}
-            {failedAt("upload")}
-            {uploaded !== null && isRefusal(uploaded.report) && (
-              <Refused notice={uploaded.report.error}>{choice}</Refused>
-            )}
-            {read !== null && choice}
-            {read !== null && <ReadSummary report={read} />}
-          </Step>
-
-          <Step
-            done={compared !== null}
-            number={2}
-            open={read !== null}
-            title="Choose a fund and a date"
-          >
-            <form className="choose" onSubmit={compare}>
-              <label className="field">
-                <span className="field-label">Comparison fund</span>
-                <input
-                  autoComplete="off"
-                  disabled={busy !== null}
-                  onChange={(event) =>
-                    setFund(event.target.value.toUpperCase())
-                  }
-                  placeholder="Ticker"
-                  required
-                  spellCheck={false}
-                  value={fund}
-                />
-                <span className="small muted">
-                  The fund to measure your picks against. A Canadian listing
-                  works without .TO.
-                </span>
-              </label>
-              <label className="field">
-                <span className="field-label">As-of date</span>
-                <input
-                  disabled={busy !== null}
-                  onChange={(event) => setAsOf(event.target.value)}
-                  required
-                  type="date"
-                  value={asOf}
-                />
-                <span className="small muted">
-                  Everything is valued on this date. It must be before today
-                  {lastActivity === undefined
-                    ? ""
-                    : `, and on or after your last activity, ${lastActivity}`}
-                  .
-                </span>
-              </label>
-              <button
-                className="primary"
-                disabled={busy !== null || fund.trim() === "" || asOf === ""}
-                type="submit"
+              , run with its committed prices. Nothing was downloaded.{" "}
+              <a href="/">Upload a file instead.</a>
+            </p>
+          </section>
+        ) : (
+          <div className="steps">
+            <Step
+              done={read !== null}
+              number={1}
+              open
+              title="Upload your activities"
+            >
+              <label
+                className={`drop${dragging ? " over" : ""}${uploaded === null ? "" : " compact"}`}
+                onDragLeave={() => setDragging(false)}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setDragging(true);
+                }}
+                onDrop={drop}
               >
-                Compare
-              </button>
-            </form>
-            {busyAt("compare")}
-          </Step>
+                <input
+                  accept=".csv,text/csv"
+                  className="file"
+                  disabled={busy !== null}
+                  onChange={(event) => {
+                    chooseFile(event.target.files?.[0]);
+                    event.target.value = "";
+                  }}
+                  type="file"
+                />
+                {uploaded === null ? (
+                  <>
+                    <span className="drop-main">
+                      Choose your activities CSV, or drop it here
+                    </span>
+                    <span className="small muted">
+                      Wealthsimple&apos;s activities export, for one account or
+                      several. The file is copied to a temporary folder on the
+                      computer running this page. Only its stock symbols leave
+                      it, to download prices.
+                    </span>
+                  </>
+                ) : (
+                  <span>
+                    Using <strong>{uploaded.fileName}</strong>
+                    {uploaded.account === undefined ? null : (
+                      <>
+                        , account <strong>{uploaded.account}</strong>
+                      </>
+                    )}
+                    . <span className="link">Choose another file</span>
+                  </span>
+                )}
+              </label>
+              {busyAt("upload")}
+              {failedAt("upload")}
+              {uploaded !== null && isRefusal(uploaded.report) && (
+                <Refused notice={uploaded.report.error}>{choice}</Refused>
+              )}
+              {read !== null && choice}
+              {read !== null && <ReadSummary report={read} />}
+            </Step>
 
-          <Step
-            done={false}
-            number={3}
-            open={result !== null || failure?.at === "compare"}
-            title={result === null ? "Read the result" : "Your result"}
-          />
-        </>
-      )}
+            <Step
+              done={compared !== null}
+              number={2}
+              open={read !== null}
+              title="Choose a fund and a date"
+            >
+              <form className="choose" onSubmit={compare}>
+                <label className="field">
+                  <span className="field-label">Comparison fund</span>
+                  <input
+                    autoComplete="off"
+                    disabled={busy !== null}
+                    onChange={(event) =>
+                      setFund(event.target.value.toUpperCase())
+                    }
+                    placeholder="Ticker"
+                    required
+                    spellCheck={false}
+                    value={fund}
+                  />
+                  <span className="small muted">
+                    The fund to measure your picks against. A Canadian listing
+                    works without .TO.
+                  </span>
+                </label>
+                <label className="field">
+                  <span className="field-label">As-of date</span>
+                  <input
+                    disabled={busy !== null}
+                    onChange={(event) => setAsOf(event.target.value)}
+                    required
+                    type="date"
+                    value={asOf}
+                  />
+                  <span className="small muted">
+                    Everything is valued on this date. It must be before today
+                    {lastActivity === undefined
+                      ? ""
+                      : `, and on or after your last activity, ${lastActivity}`}
+                    .
+                  </span>
+                </label>
+                <button
+                  className="primary"
+                  disabled={busy !== null || fund.trim() === "" || asOf === ""}
+                  type="submit"
+                >
+                  Compare
+                </button>
+              </form>
+              {busyAt("compare")}
+            </Step>
 
-      {failedAt("compare")}
-      {failedAt("fixture")}
-      {result}
-    </main>
+            <Step
+              done={false}
+              number={3}
+              open={result !== null || failure?.at === "compare"}
+              title={result === null ? "Read the result" : "Your result"}
+            />
+          </div>
+        )}
+
+        {failedAt("compare")}
+        {failedAt("fixture")}
+        {result}
+      </main>
+      <footer className="wrap footer">
+        Every amount on this page is a field of the report Java wrote. The page
+        places and words them, and never computes one.
+      </footer>
+    </>
   );
 }
 
