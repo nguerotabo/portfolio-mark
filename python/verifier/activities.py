@@ -15,8 +15,9 @@ from .reader import RawRow
 _UNIT_TOLERANCE = Fraction(5, 100000)
 _HALF_CENT = Fraction(1, 200)
 
-# The spec's number, date, and time. Fraction and fromisoformat accept more than these.
-_NUMBER = re.compile(r"-?\d+(\.\d+)?")
+# The spec's number, date, and time. Fraction and fromisoformat accept more than these. A number
+# may carry a spreadsheet's $ and thousands commas.
+_NUMBER = re.compile(r"-?\$?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _TIME = re.compile(r"\d{2}:\d{2}(:\d{2})?")
 
@@ -101,8 +102,13 @@ def _unknown_type(raw: RawRow) -> Refusal:
     )
 
 
+def _plain(text: str) -> str:
+    """The text without a spreadsheet's $ and thousands commas."""
+    return text.replace("$", "").replace(",", "")
+
+
 def _number(text: str) -> Fraction | None:
-    return Fraction(text) if _NUMBER.fullmatch(text) else None
+    return Fraction(_plain(text)) if _NUMBER.fullmatch(text) else None
 
 
 def _date(text: str) -> date | None:
@@ -134,10 +140,10 @@ def _check_trade_cash(
         raise Refusal("cash", {"row": raw.line, "gap": dollars_json(gap)}, "Cash is wrong.")
 
 
-def normalize(raw: RawRow) -> Activity:
-    """Apply one row's own reading rules, in the spec's order: its type, its cells, the sign its
-    type needs, a dividend's symbol, a trade's cash. Account and currency are checked by the
-    caller, because the first row in sort order sets them."""
+def normalize(raw: RawRow) -> Activity | None:
+    """Apply one row's own reading rules, in the spec's order: its type, its cells, a dividend's
+    symbol, a trade's cash. None for a zero-cash movement or bonus, which is skipped. Currency is
+    checked by the caller, because the first row in sort order sets it."""
     fields = raw.fields
     activity_type, sub = fields["activity_type"], fields["activity_sub_type"]
     symbol = fields["symbol"]
@@ -158,8 +164,10 @@ def normalize(raw: RawRow) -> Activity:
     if dollars is None or (dollars * 100).denominator != 1:
         raise _bad_cell(raw, "net_cash_amount")
     cents = int(dollars * 100)
+    if cash_only and cents == 0:
+        return None
 
-    quantity = fields["quantity"] or None
+    quantity = _plain(fields["quantity"]) or None
     shares = Fraction(0)
     if kind in ("buy", "sale"):
         size = _number(fields["quantity"])
@@ -175,18 +183,12 @@ def normalize(raw: RawRow) -> Activity:
                 raise _bad_cell(raw, "commission")
             commission = found
         # A trade's share count is the printed size. The export prints a sale's quantity as -4.
-        quantity = fields["quantity"].removeprefix("-")
+        quantity = _plain(fields["quantity"]).removeprefix("-")
         shares = abs(size)
         _check_trade_cash(raw, kind, shares, price, commission, cents)
-    elif kind == "money":
-        against = (sub.endswith("IN") and cents < 0) or (sub.endswith("OUT") and cents > 0)
-        if cents == 0 or against:
-            raise _unknown_type(raw)
+    elif cash_only:
+        # The cash alone says which way the money went, whatever the sub-type's name says.
         kind = "deposit" if cents > 0 else "withdrawal"
-    elif kind == "bonus":
-        if cents <= 0:
-            raise _unknown_type(raw)
-        kind = "deposit"
     elif kind == "dividend" and not symbol:
         raise Refusal("dividend-symbol", {"row": raw.line}, "Dividend with no symbol.")
 
@@ -199,7 +201,7 @@ def normalize(raw: RawRow) -> Activity:
         currency=fields["currency"],
         account=fields["account_id"],
         quantity=quantity,
-        unit_price=fields["unit_price"] or None,
+        unit_price=_plain(fields["unit_price"]) or None,
         cash=cents,
         shares=shares,
     )

@@ -11,6 +11,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -26,10 +27,15 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
    * refuse-currency, refuse-account, refuse-type, refuse-withdrawal, refuse-cash,
    * refuse-cash-below-zero, refuse-as-of, refuse-dividend-symbol, withdrawal, deposit-sub-types,
    * sale-quantity-sign, fractional-gap, fractional-shortfall, unknown-type-blank-cash,
-   * export-formats, older-header, more-sub-types, refuse-cell, transfer-in-kind, and
-   * transfer-out-sign.
+   * export-formats, older-header, more-sub-types, refuse-cell, transfer-in-kind, reversals, and
+   * account-choice.
    */
   public static CsvReader read(Path activitiesCsv) {
+    return read(activitiesCsv, null);
+  }
+
+  /** Reads only {@code account}'s rows, or every row when {@code account} is null. */
+  public static CsvReader read(Path activitiesCsv, String account) {
     List<String> lines = readLines(activitiesCsv);
     if (lines.isEmpty()) {
       return missingColumn("effective_date");
@@ -44,17 +50,29 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
         return missingColumn(name);
       }
     }
-    List<ReadPiece> pieces = new ArrayList<>();
+    Map<Integer, List<String>> rows = new LinkedHashMap<>();
     for (int i = 1; i < lines.size(); i++) {
       List<String> cells = split(lines.get(i));
-      if (skipped(cells)) {
+      if (!skipped(cells)) {
+        rows.put(i + 1, cells);
+      }
+    }
+    Error accounts = account == null ? secondAccount(columns, rows) : null;
+    if (accounts != null) {
+      return accounts;
+    }
+    List<ReadPiece> pieces = new ArrayList<>();
+    for (Map.Entry<Integer, List<String>> row : rows.entrySet()) {
+      if (account != null && !cell(columns, row.getValue(), "account_id").equals(account)) {
         continue;
       }
-      ReadPiece piece = readRow(columns, dateColumn, cells, i + 1);
+      ReadPiece piece = readRow(columns, dateColumn, row.getValue(), row.getKey());
       if (piece.error() != null) {
         return piece.error();
       }
-      pieces.add(piece);
+      if (piece.activity() != null) {
+        pieces.add(piece);
+      }
     }
 
     pieces.sort(
@@ -97,11 +115,14 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     if (dollars == null || dollars.stripTrailingZeros().scale() > 2) {
       return bad(badCell(sourceRow, "net_cash_amount"));
     }
+    if (cashOnly && dollars.signum() == 0) {
+      return ReadPiece.SKIPPED;
+    }
     long cash = cents(dollars);
     String currency = cell(columns, cells, "currency");
     String accountId = cell(columns, cells, "account_id");
-    String quantity = emptyAsNull(cell(columns, cells, "quantity"));
-    String unitPrice = emptyAsNull(cell(columns, cells, "unit_price"));
+    String quantity = plain(emptyAsNull(cell(columns, cells, "quantity")));
+    String unitPrice = plain(emptyAsNull(cell(columns, cells, "unit_price")));
 
     switch (kind) {
       case BUY, SELL -> {
@@ -127,30 +148,14 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
                 : new Sell(sourceRow, date, time, symbol, currency, shares, unitPrice, cash);
         return ok(trade, accountId, currency, dollars, false);
       }
-      case MONEY_MOVEMENT -> {
-        int sign = dollars.signum();
-        boolean against = subType.endsWith("IN") && sign < 0 || subType.endsWith("OUT") && sign > 0;
-        if (sign == 0 || against) {
-          return bad(unknownType(type, subType, sourceRow));
-        }
-        if (sign < 0) {
+      case MONEY_MOVEMENT, BONUS -> {
+        if (dollars.signum() < 0) {
           return ok(
               new Withdrawal(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
               accountId,
               currency,
               dollars,
               false);
-        }
-        return ok(
-            new Deposit(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-            accountId,
-            currency,
-            dollars,
-            true);
-      }
-      case BONUS -> {
-        if (dollars.signum() <= 0) {
-          return bad(unknownType(type, subType, sourceRow));
         }
         return ok(
             new Deposit(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
@@ -231,6 +236,34 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     return quantity;
   }
 
+  /** The text without a spreadsheet's {@code $} and thousands commas. */
+  private static String plain(String text) {
+    return text == null ? null : text.replace("$", "").replace(",", "");
+  }
+
+  /** Every account id in file order, refused when there is more than one. */
+  private static Error secondAccount(
+      Map<String, Integer> columns, Map<Integer, List<String>> rows) {
+    List<String> accounts = new ArrayList<>();
+    int secondRow = 0;
+    for (Map.Entry<Integer, List<String>> row : rows.entrySet()) {
+      String id = cell(columns, row.getValue(), "account_id");
+      if (!accounts.contains(id)) {
+        accounts.add(id);
+        if (accounts.size() == 2) {
+          secondRow = row.getKey();
+        }
+      }
+    }
+    if (accounts.size() < 2) {
+      return null;
+    }
+    return new Error(
+        "account",
+        fields("row", secondRow, "accounts", List.copyOf(accounts)),
+        "Second account at row " + secondRow + ". The file holds " + accounts + ".");
+  }
+
   private static ReadPiece ok(
       Activity activity, String accountId, String currency, BigDecimal netCash, boolean deposit) {
     return new ReadPiece(null, activity, accountId, currency, netCash, deposit);
@@ -261,7 +294,6 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
         deposits = true;
       }
     }
-    String account = null;
     String currency = null;
     BigDecimal running = BigDecimal.ZERO;
     LocalDate day = null;
@@ -281,7 +313,6 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
       }
       if (currency == null) {
         currency = piece.currency();
-        account = piece.accountId();
       } else if (!piece.currency().equals(currency)) {
         return new Error(
             "currency",
@@ -291,11 +322,6 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
                 + " at row "
                 + piece.activity().sourceRow()
                 + ".");
-      } else if (!piece.accountId().equals(account)) {
-        return new Error(
-            "account",
-            fields("row", piece.activity().sourceRow()),
-            "Second account at row " + piece.activity().sourceRow() + ".");
       }
       day = date;
       running = running.add(piece.netCash());
@@ -322,8 +348,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
       int sourceRow) {
     BigDecimal shares = new BigDecimal(quantity);
     BigDecimal price = new BigDecimal(unitPrice);
-    BigDecimal commission =
-        commissionText.isEmpty() ? BigDecimal.ZERO : new BigDecimal(commissionText);
+    BigDecimal commission = commissionText.isEmpty() ? BigDecimal.ZERO : decimal(commissionText);
     BigDecimal traded = shares.multiply(price);
     BigDecimal expected = buy ? traded.add(commission).negate() : traded.subtract(commission);
     BigDecimal gap = actual.subtract(expected).abs();
@@ -349,12 +374,15 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     return stripped;
   }
 
-  /** The spec's number: an optional minus, digits, and an optional point followed by digits. */
+  /**
+   * The spec's number: an optional minus, an optional {@code $}, digits that may be grouped in
+   * threes by commas, and an optional point followed by digits.
+   */
   private static BigDecimal decimal(String text) {
     if (text == null || !CellText.NUMBER.matcher(text).matches()) {
       return null;
     }
-    return new BigDecimal(text);
+    return new BigDecimal(plain(text));
   }
 
   private static LocalDate date(String text) {
@@ -497,7 +525,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
 }
 
 final class CellText {
-  static final Pattern NUMBER = Pattern.compile("-?\\d+(\\.\\d+)?");
+  static final Pattern NUMBER = Pattern.compile("-?\\$?(\\d{1,3}(,\\d{3})+|\\d+)(\\.\\d+)?");
   static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
   static final Pattern TIME = Pattern.compile("\\d{2}:\\d{2}(:\\d{2})?");
 
@@ -521,4 +549,8 @@ record ReadPiece(
     String accountId,
     String currency,
     BigDecimal netCash,
-    boolean deposit) {}
+    boolean deposit) {
+
+  /** A zero-cash movement or bonus: read without error, and left out of the run. */
+  static final ReadPiece SKIPPED = new ReadPiece(null, null, null, null, null, false);
+}

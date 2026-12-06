@@ -1,8 +1,7 @@
 {
     "error": {
       "code": "account",
-      "fields": { "row": 3 },
+      "fields": { "row": 3, "accounts": ["DEMO", "OTHER"] },
       "message": "Second account present."
     }
 }
-  

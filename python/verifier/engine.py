@@ -18,6 +18,8 @@ from .reader import (
     PriceBook,
     RawRow,
     Run,
+    choose_account,
+    read_account,
     read_activities,
     read_distributions,
     read_prices,
@@ -369,15 +371,17 @@ def _check_end_of_day(day: date, running: int) -> None:
 
 def _walk(case_dir: str) -> dict[str, Any]:
     raws: list[RawRow] = read_activities(os.path.join(case_dir, "activities.csv"))
+    raws = choose_account(raws, read_account(os.path.join(case_dir, "account.json")))
     run = read_run(os.path.join(case_dir, "run.json"))
     prices = read_prices(os.path.join(case_dir, "prices.csv"))
 
     # Each row's own reading rules come first, in file order, before any check across rows.
-    activities = sorted((normalize(raw) for raw in raws), key=Activity.sort_key)
+    read = (normalize(raw) for raw in raws)
+    activities = sorted((act for act in read if act is not None), key=Activity.sort_key)
     has_deposit = any(act.kind == "deposit" for act in activities)
     last_activity = activities[-1].day if activities else None
 
-    account = currency = None
+    currency = None
     running = 0
     current_day = None
     for act in activities:
@@ -387,17 +391,15 @@ def _walk(case_dir: str) -> dict[str, Any]:
 
         if act.kind == "withdrawal" and not has_deposit:
             raise Refusal("withdrawal", {"row": act.row}, "Withdrawal in a file with no deposits.")
-        # The first row in sort order sets the account and the currency.
+        # The first row in sort order sets the currency.
         if currency is None:
-            currency, account = act.currency, act.account
+            currency = act.currency
         if act.currency != currency:
             raise Refusal(
                 "currency",
                 {"currency": act.currency, "row": act.row},
                 "Second currency present.",
             )
-        if act.account != account:
-            raise Refusal("account", {"row": act.row}, "Second account present.")
         running += act.cash
     if current_day is not None and has_deposit:
         _check_end_of_day(current_day, running)
