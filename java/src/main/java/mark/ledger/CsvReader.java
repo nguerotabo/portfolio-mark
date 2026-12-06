@@ -68,8 +68,6 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
       Map<String, Integer> columns, List<String> cells, int sourceRow) {
     String type = cell(columns, cells, "activity_type");
     String subType = cell(columns, cells, "activity_sub_type");
-    BigDecimal dollars = new BigDecimal(cell(columns, cells, "net_cash_amount"));
-    long cash = cents(dollars);
     LocalDate date = LocalDate.parse(cell(columns, cells, "effective_date"));
     LocalTime time = time(cell(columns, cells, "effective_time"));
     String symbol = emptyAsNull(cell(columns, cells, "symbol"));
@@ -77,30 +75,41 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     String accountId = cell(columns, cells, "account_id");
     String quantity = emptyAsNull(cell(columns, cells, "quantity"));
     String unitPrice = emptyAsNull(cell(columns, cells, "unit_price"));
+    if (!recognized(type, subType)) {
+      return bad(
+          new Error(
+              "type",
+              fields("type", type, "subType", subType, "row", sourceRow),
+              "Unknown type " + type + " " + subType + " at row " + sourceRow + "."));
+    }
+    BigDecimal dollars = new BigDecimal(cell(columns, cells, "net_cash_amount"));
+    long cash = cents(dollars);
 
     if (type.equals("Trade") && subType.equals("BUY")) {
+      String shares = shareCount(quantity);
       CsvReader gap =
           cashGap(
-              dollars, quantity, unitPrice, cell(columns, cells, "commission"), true, sourceRow);
+              dollars, shares, unitPrice, cell(columns, cells, "commission"), true, sourceRow);
       if (gap != null) {
         return bad((Error) gap);
       }
       return ok(
-          new Buy(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
+          new Buy(sourceRow, date, time, symbol, currency, shares, unitPrice, cash),
           accountId,
           currency,
           dollars,
           false);
     }
     if (type.equals("Trade") && subType.equals("SELL")) {
+      String shares = shareCount(quantity);
       CsvReader gap =
           cashGap(
-              dollars, quantity, unitPrice, cell(columns, cells, "commission"), false, sourceRow);
+              dollars, shares, unitPrice, cell(columns, cells, "commission"), false, sourceRow);
       if (gap != null) {
         return bad((Error) gap);
       }
       return ok(
-          new Sell(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
+          new Sell(sourceRow, date, time, symbol, currency, shares, unitPrice, cash),
           accountId,
           currency,
           dollars,
@@ -161,6 +170,23 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
             "type",
             fields("type", type, "subType", subType, "row", sourceRow),
             "Unknown type " + type + " " + subType + " at row " + sourceRow + "."));
+  }
+
+  /** A trade's share count is the size of the printed quantity. A sale's minus is not part of it. */
+  private static String shareCount(String quantity) {
+    if (quantity != null && quantity.startsWith("-")) {
+      return quantity.substring(1);
+    }
+    return quantity;
+  }
+
+  private static boolean recognized(String type, String subType) {
+    return type.equals("Trade") && (subType.equals("BUY") || subType.equals("SELL"))
+        || type.equals("MoneyMovement") && (subType.equals("EFT") || subType.equals("E_TRFIN"))
+        || type.equals("BonusPayment") && subType.equals("CASHBACK")
+        || type.equals("Dividend") && subType.equals("-")
+        || type.equals("Interest") && subType.equals("-")
+        || type.equals("Tax") && subType.equals("NRT");
   }
 
   private static ReadPiece ok(
