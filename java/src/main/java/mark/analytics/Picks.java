@@ -13,6 +13,7 @@ import mark.ledger.Dividend;
 import mark.ledger.Fee;
 import mark.ledger.Interest;
 import mark.ledger.Sell;
+import mark.ledger.Split;
 import mark.ledger.Tax;
 import mark.ledger.Withdrawal;
 import mark.market.Market;
@@ -98,11 +99,11 @@ public final class Picks {
      * Rounds the lot once. Every owed distribution is paid inside it on the fund side, and on your
      * side too when the lot is the comparison fund itself.
      */
-    private Lot toLot(List<Market.Distribution> owed, boolean selfHolding) {
+    private Lot toLot(List<Distributions.Owed> owed, boolean selfHolding) {
       Rational paid = Rational.ZERO;
       Rational fundPaid = Rational.ZERO;
-      for (Market.Distribution distribution : owed) {
-        Rational amount = Distributions.amount(distribution);
+      for (Distributions.Owed distribution : owed) {
+        Rational amount = distribution.amount();
         fundPaid =
             fundPaid.add(
                 Distributions.heldBefore(fundHeld, distribution.exDate()).multiply(amount));
@@ -122,7 +123,7 @@ public final class Picks {
       List<Activity> activities, Market.Book market, String fund, LocalDate asOfDate) {
     Map<String, List<OpenLot>> lotsBySymbol = new TreeMap<>();
     Map<String, Long> dividendsBySymbol = new TreeMap<>();
-    List<Market.Distribution> owed = Distributions.owed(market, fund, asOfDate);
+    List<Distributions.Owed> owed = Distributions.owed(market, fund, asOfDate);
     long deposits = 0;
     long spent = 0;
     long withdrawn = 0;
@@ -133,7 +134,8 @@ public final class Picks {
       switch (activity) {
         case Buy buy -> {
           Rational dollars = Rational.ofCents(-buy.cash());
-          Rational shares = Rational.parse(buy.quantity());
+          Rational shares =
+              Splits.shares(market, buy.symbol(), buy.date(), buy.quantity(), asOfDate);
 
           Market.Lookup stockClose = market.valuation(buy.symbol(), asOfDate);
           if (stockClose instanceof Market.Missing missing) {
@@ -148,7 +150,7 @@ public final class Picks {
             return new Refused(missing.error(), buy.sourceRow());
           }
 
-          Rational fundShares = dollars.divide(close(fundTrade));
+          Rational fundShares = dollars.divide(close(fundTrade, market, asOfDate));
           LocalDate fundFilled =
               Distributions.fillDate((Market.Found) fundTrade, buy.date(), asOfDate);
           lotsBySymbol
@@ -156,10 +158,10 @@ public final class Picks {
               .add(
                   new OpenLot(
                       shares,
-                      close(stockClose),
+                      close(stockClose, market, asOfDate),
                       buy.date(),
                       fundShares,
-                      close(fundClose),
+                      close(fundClose, market, asOfDate),
                       fundFilled));
           spent += -buy.cash();
         }
@@ -178,6 +180,9 @@ public final class Picks {
         case Tax tax -> interestAndTax += tax.cash();
         case Fee fee -> interestAndTax += fee.cash();
         case Dividend dividend -> receiveDividend(dividend, dividendsBySymbol);
+        case Split split -> {
+          // Splits enter through the share basis of every close and share count, not here.
+        }
       }
     }
 
@@ -247,7 +252,7 @@ public final class Picks {
     for (OpenLot lot : lots) {
       held = held.add(lot.shares);
     }
-    Rational sold = Rational.parse(sell.quantity());
+    Rational sold = Splits.shares(market, sell.symbol(), sell.date(), sell.quantity(), asOfDate);
     if (sold.compareTo(held) > 0) {
       return new Refused(
           new CsvReader.Error(
@@ -272,7 +277,7 @@ public final class Picks {
 
     Rational fraction = sold.divide(held);
     Rational cash = Rational.ofCents(sell.cash());
-    Rational fundClose = close(fundTrade);
+    Rational fundClose = close(fundTrade, market, asOfDate);
     LocalDate fundFilled = Distributions.fillDate((Market.Found) fundTrade, sell.date(), asOfDate);
     for (OpenLot lot : lots) {
       lot.proceeds = lot.proceeds.add(cash.multiply(lot.shares).divide(held));
@@ -286,7 +291,7 @@ public final class Picks {
     return null;
   }
 
-  private static Rational close(Market.Lookup lookup) {
-    return Rational.parse(((Market.Found) lookup).close());
+  private static Rational close(Market.Lookup lookup, Market.Book market, LocalDate asOfDate) {
+    return Splits.close(market, (Market.Found) lookup, asOfDate);
   }
 }

@@ -192,11 +192,56 @@ final class CsvReaderTest {
         assertInstanceOf(
             CsvReader.Error.class,
             CsvReader.read(
-                rows("2026-06-01,,,DEMO,,CorporateAction,CONSOLIDATION,,,Stock A,,CAD,0.5,,,")));
+                rows("2026-06-01,,,DEMO,,CorporateAction,MERGER,,,Stock A,,CAD,0.5,,,")));
     assertEquals("type", error.code());
     assertEquals("CorporateAction", error.fields().get("type"));
-    assertEquals("CONSOLIDATION", error.fields().get("subType"));
+    assertEquals("MERGER", error.fields().get("subType"));
     assertEquals(2, error.fields().get("row"));
+  }
+
+  @Test
+  void aSplitRowKeepsItsSignedQuantityAndBlankCashIsZero() throws Exception {
+    List<Activity> activities =
+        assertInstanceOf(
+                CsvReader.Success.class,
+                CsvReader.read(
+                    rows(
+                        "2026-06-01,,,DEMO,,CorporateAction,SPLIT,,,Stock A,,,2,,,",
+                        "2026-06-01,,,DEMO,,CorporateAction,SPLIT,,,Stock A,,,-1,,,0")))
+            .activities();
+    Split after = assertInstanceOf(Split.class, activities.get(0));
+    Split before = assertInstanceOf(Split.class, activities.get(1));
+    assertEquals("2", after.quantity());
+    assertEquals("-1", before.quantity());
+    assertEquals(0L, after.cash());
+    assertEquals("", after.currency());
+  }
+
+  @Test
+  void aSplitRowWithCashRefusesTheCashCell() throws Exception {
+    CsvReader.Error error =
+        assertInstanceOf(
+            CsvReader.Error.class,
+            CsvReader.read(rows("2026-06-01,,,DEMO,,CorporateAction,SPLIT,,,Stock A,,CAD,2,,,5")));
+    assertEquals("cell", error.code());
+    assertEquals("net_cash_amount", error.fields().get("column"));
+    assertEquals(2, error.fields().get("row"));
+  }
+
+  @Test
+  void aSplitRowNeedsASymbolAndANumberOfShares() throws Exception {
+    CsvReader.Error noSymbol =
+        assertInstanceOf(
+            CsvReader.Error.class,
+            CsvReader.read(rows("2026-06-01,,,DEMO,,CorporateAction,SPLIT,,,,,,2,,,")));
+    assertEquals("type", noSymbol.code());
+    assertEquals("SPLIT", noSymbol.fields().get("subType"));
+    CsvReader.Error noQuantity =
+        assertInstanceOf(
+            CsvReader.Error.class,
+            CsvReader.read(rows("2026-06-01,,,DEMO,,CorporateAction,CONSOLIDATION,,,Stock A,,,,,,")));
+    assertEquals("cell", noQuantity.code());
+    assertEquals("quantity", noQuantity.fields().get("column"));
   }
 
   @Test

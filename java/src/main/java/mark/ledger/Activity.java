@@ -4,7 +4,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 public sealed interface Activity
-    permits Buy, Sell, Deposit, Withdrawal, Dividend, Interest, Tax, Fee {
+    permits Buy, Sell, Deposit, Withdrawal, Dividend, Interest, Tax, Fee, Split {
 
   int sourceRow();
 
