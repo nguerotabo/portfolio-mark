@@ -171,24 +171,34 @@ export function AccountChoice({
   );
 }
 
+/** One folded group per warning code, in the order the report first gives each code. */
 export function Warnings({ warnings }: { warnings: Notice[] }) {
   if (warnings.length === 0) {
     return null;
   }
+  const groups = new Map<string, Notice[]>();
+  for (const warning of warnings) {
+    groups.set(warning.code, [...(groups.get(warning.code) ?? []), warning]);
+  }
   return (
     <section className="card caution">
       <p className="kicker">
-        {warnings.length === 1 ? "1 warning" : `${warnings.length} warnings`}
+        {warnings.length === 1 ? "1 warning" : `${warnings.length} warnings`}.
+        The comparison still ran.
       </p>
-      {warnings.map((warning, index) => {
-        const help = HELP[warning.code]?.(warning.fields);
-        return (
-          <div className="notice" key={index}>
-            <h3>{help?.title ?? warning.message}</h3>
-            <Words help={help} notice={warning} />
-          </div>
-        );
-      })}
+      {[...groups].map(([code, notices]) => (
+        <details className="fold" key={code} open={warnings.length === 1}>
+          <summary>
+            {HELP[code]?.(notices[0].fields).title ?? notices[0].message} (
+            {notices.length})
+          </summary>
+          {notices.map((warning, index) => (
+            <div className="notice" key={index}>
+              <Words help={HELP[code]?.(warning.fields)} notice={warning} />
+            </div>
+          ))}
+        </details>
+      ))}
     </section>
   );
 }
