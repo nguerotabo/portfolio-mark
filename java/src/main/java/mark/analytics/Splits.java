@@ -83,7 +83,12 @@ public final class Splits {
         return new CsvReader.Error(
             "unmatched-split",
             Map.of(
-                "symbol", first.symbol(), "date", first.date().toString(), "row", first.sourceRow()),
+                "symbol",
+                first.symbol(),
+                "date",
+                first.date().toString(),
+                "row",
+                first.sourceRow()),
             "The split of "
                 + first.symbol()
                 + " on "
@@ -94,8 +99,7 @@ public final class Splits {
     return null;
   }
 
-  private static boolean matches(
-      Market.Book market, Split first, Rational before, Rational after) {
+  private static boolean matches(Market.Book market, Split first, Rational before, Rational after) {
     for (Market.Split split : market.splits()) {
       long days = Math.abs(ChronoUnit.DAYS.between(first.date(), split.date()));
       if (!split.symbol().equals(first.symbol()) || days > 7) {
@@ -113,6 +117,7 @@ public final class Splits {
   }
 
   private static Rational ratio(Market.Split split) {
-    return new Rational(BigInteger.valueOf(split.newShares()), BigInteger.valueOf(split.oldShares()));
+    return new Rational(
+        BigInteger.valueOf(split.newShares()), BigInteger.valueOf(split.oldShares()));
   }
 }

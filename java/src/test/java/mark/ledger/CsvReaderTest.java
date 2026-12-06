@@ -237,7 +237,8 @@ final class CsvReaderTest {
     CsvReader.Error noQuantity =
         assertInstanceOf(
             CsvReader.Error.class,
-            CsvReader.read(rows("2026-06-01,,,DEMO,,CorporateAction,CONSOLIDATION,,,Stock A,,,,,,")));
+            CsvReader.read(
+                rows("2026-06-01,,,DEMO,,CorporateAction,CONSOLIDATION,,,Stock A,,,,,,")));
     assertEquals("cell", noQuantity.code());
     assertEquals("quantity", noQuantity.fields().get("column"));
   }
