@@ -66,7 +66,7 @@ TYPES = {
 EXTRA_COLUMN = ("account_name", "Demo account")
 CLOSING_LINE = '"As of 2024-01-20 18:40 GMT-05:00"'
 # Another account's row the readers would refuse, which account.json makes them skip.
-OTHER_ACCOUNT_ROW = "2024-01-08,,,OTHER,,CorporateAction,CONSOLIDATION,,,Stock X,,,0.5,,,"
+OTHER_ACCOUNT_ROW = "2024-01-08,,,OTHER,,CorporateAction,MERGER,,,Stock X,,,0.5,,,"
 START = date(2024, 1, 8)
 
 

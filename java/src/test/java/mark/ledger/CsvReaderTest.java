@@ -54,7 +54,7 @@ final class CsvReaderTest {
   void aChosenAccountSkipsTheOtherAccountsRowsEvenUnreadableOnes() throws Exception {
     Path activities =
         rows(
-            "2026-06-01,,,OTHER,,CorporateAction,CONSOLIDATION,,,Stock A,,,0.5,,,",
+            "2026-06-01,,,OTHER,,CorporateAction,MERGER,,,Stock A,,,0.5,,,",
             "2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,,,,5");
     CsvReader.Error error =
         assertInstanceOf(CsvReader.Error.class, CsvReader.read(activities));

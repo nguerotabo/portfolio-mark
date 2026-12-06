@@ -86,5 +86,5 @@ def test_an_export_style_case_chooses_its_account_past_another_accounts_row() ->
     files = render(replace(_cash_ledger(), style="export"))
     assert files["account.json"] == '{"account": "DEMO"}\n'
     lines = files["activities.csv"].splitlines()
-    assert ",OTHER,Other account,,CorporateAction,CONSOLIDATION," in lines[1]
+    assert ",OTHER,Other account,,CorporateAction,MERGER," in lines[1]
     assert lines[3].endswith(",CAD,6,$10,0,-$60")

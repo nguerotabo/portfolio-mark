@@ -202,6 +202,40 @@ def read_distributions(path: str) -> dict[str, dict[date, Fraction]]:
 
 
 @dataclass(frozen=True)
+class Split:
+    """On `day`, every `old` shares of `symbol` became `new` shares."""
+
+    symbol: str
+    day: date
+    new: int
+    old: int
+
+    def ratio(self) -> Fraction:
+        return Fraction(self.new, self.old)
+
+
+def _count(text: str, path: str) -> int:
+    if not text.strip().isdigit() or int(text) <= 0:
+        raise ValueError(f"splits.csv needs whole share counts above zero: {path}")
+    return int(text)
+
+
+def read_splits(path: str) -> list[Split]:
+    if not os.path.exists(path):
+        return []
+    with open(path, newline="", encoding="utf-8-sig") as handle:
+        return [
+            Split(
+                record["symbol"].strip(),
+                parse_date(record["date"]),
+                _count(record["new_shares"], path),
+                _count(record["old_shares"], path),
+            )
+            for record in csv.DictReader(handle)
+        ]
+
+
+@dataclass(frozen=True)
 class Run:
     as_of_text: str
     as_of: date
