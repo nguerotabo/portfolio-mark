@@ -30,21 +30,22 @@ export type Ticker = {
   ticker: string | null;
 };
 
-/** What scripts/fetch-prices wrote into the case. A null ticker returned no rows. */
+/** What scripts/fetch-prices wrote into the case. A null ticker returned no rows. A report saved before splits has no `splits`. */
 export type Prices = {
   closes: number;
   distributions: number;
   downloaded: string;
   source: string;
+  splits?: Split[];
   tickers: Ticker[];
 };
 
-/** A split inside the window refuses before Java runs. */
+/** A split inside the dates, written to splits.csv: every `oldShares` became `newShares`. */
 export type Split = {
   date: string;
-  ratio: string;
+  newShares: number;
+  oldShares: number;
   symbol: string;
-  ticker: string;
 };
 
 /** `account` and `accounts` are set once a person has picked one account from a file that holds several. */
@@ -56,8 +57,7 @@ export type Uploaded = {
   report: Report;
 };
 
-export type Compared =
-  { prices: Prices; report: Report } | { report: Report } | { splits: Split[] };
+export type Compared = { prices: Prices; report: Report } | { report: Report };
 
 export type Fixture = {
   report: Report;

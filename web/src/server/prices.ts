@@ -1,24 +1,23 @@
-import type { Failure, Prices, Split } from "../api";
+import type { Failure, Prices } from "../api";
 import { execute, tail } from "./exec";
 import { repo } from "./java";
 import path from "node:path";
 
 const script = path.join(repo, "scripts", "fetch-prices");
-// scripts/fetch-prices exits with 3 when a split falls inside the dates.
-const SPLIT_EXIT = 3;
 // The first run under uv also installs Python and yfinance.
 const TIMEOUT_MS = 300_000;
 
 /**
- * Raw closes and cash distributions for every symbol, from start through end, written into the
- * case folder by scripts/fetch-prices: the same download as the hand one, in its --upload mode.
+ * Raw closes, cash distributions, and splits for every symbol, from start through end, written
+ * into the case folder by scripts/fetch-prices: the same download as the hand one, in its
+ * --upload mode.
  */
 export async function downloadPrices(
   folder: string,
   symbols: string[],
   start: string,
   end: string,
-): Promise<Failure | { prices: Prices } | { splits: Split[] }> {
+): Promise<Failure | { prices: Prices }> {
   const args = [
     script,
     "--upload",
@@ -46,9 +45,6 @@ export async function downloadPrices(
   const summary = lastLine(run.stdout);
   if (run.code === 0 && summary !== null && "tickers" in summary) {
     return { prices: summary as Prices };
-  }
-  if (run.code === SPLIT_EXIT && summary !== null && "splits" in summary) {
-    return { splits: summary.splits as Split[] };
   }
   return {
     detail: tail(run.stderr),

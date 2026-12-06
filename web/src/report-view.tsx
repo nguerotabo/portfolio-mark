@@ -537,6 +537,20 @@ function Sources({ prices }: { prices: Prices }) {
         {count(prices.distributions, "cash distribution")} from {prices.source},
         downloaded {prices.downloaded} for this report.
       </p>
+      {prices.splits && prices.splits.length > 0 ? (
+        <p className="small muted">
+          The source adjusts for splits, so its closes and distributions were
+          put back as they traded. Splits inside the dates, which line up your
+          shares before and after:{" "}
+          {prices.splits
+            .map(
+              ({ date, newShares, oldShares, symbol }) =>
+                `${symbol} ${newShares}-for-${oldShares} on ${date}`,
+            )
+            .join(", ")}
+          .
+        </p>
+      ) : null}
       <div className="scroll">
         <table>
           <thead>

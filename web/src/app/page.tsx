@@ -1,7 +1,7 @@
 "use client";
 
 import type { Compared, Failure, Fixture, Uploaded } from "../api";
-import { AccountChoice, Failed, Refused, SplitRefusals } from "../notices";
+import { AccountChoice, Failed, Refused } from "../notices";
 import { isRefusal, type Report } from "../report";
 import { ReadSummary, ReportView, SavedReport } from "../report-view";
 import {
@@ -165,16 +165,13 @@ export default function Page() {
       />
     );
   } else if (compared !== null) {
-    result =
-      "splits" in compared ? (
-        <SplitRefusals splits={compared.splits} />
-      ) : (
-        <ReportView
-          closes={UPLOAD_CLOSES}
-          prices={"prices" in compared ? compared.prices : null}
-          report={compared.report}
-        />
-      );
+    result = (
+      <ReportView
+        closes={UPLOAD_CLOSES}
+        prices={"prices" in compared ? compared.prices : null}
+        report={compared.report}
+      />
+    );
   }
 
   return (
