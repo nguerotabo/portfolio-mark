@@ -16,6 +16,7 @@ from invariants import (
     single_contribution_has_no_timing_gap,
     split_buy_moves_each_path_by_at_most_one_cent_per_extra_lot,
     twin_has_zero_impact,
+    two_for_one_split_changes_nothing,
     withdrawal_moves_account_and_benchmark_by_the_same_cents_and_no_pick,
 )
 
@@ -123,6 +124,21 @@ def test_a_withdrawal_moves_account_and_benchmark_equally_and_no_pick() -> None:
     picked = _report((5, 12, 25, 35), (7, 13, 10), [{"symbol": "S1", "impact": 9}])
     with pytest.raises(AssertionError, match="impacts"):
         withdrawal_moves_account_and_benchmark_by_the_same_cents_and_no_pick(before, picked, -5)
+
+
+def test_a_two_for_one_split_changes_nothing() -> None:
+    def full(account: int, warnings: list[dict]) -> dict:
+        report = _report((10, 10, 10, account), (0, 0, account - 10))
+        extra = {"bestPick": None, "headline": account - 10, "largestDrag": None}
+        return {**report, **extra, "warnings": warnings}
+
+    before = full(14, [])
+    two_for_one_split_changes_nothing(before, full(14, []))
+    with pytest.raises(AssertionError, match="paths"):
+        two_for_one_split_changes_nothing(before, full(15, []))
+    jump = {"code": "price-jump", "fields": {}}
+    with pytest.raises(AssertionError, match="warnings"):
+        two_for_one_split_changes_nothing(before, full(14, [jump]))
 
 
 def test_a_flat_fund_withdrawal_moves_no_step() -> None:

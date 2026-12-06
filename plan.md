@@ -127,6 +127,7 @@ Both engines' reports are checked against these on every generated ledger. The s
 - Adding an interest, tax, or fee row moves all four paths by the same cents, and no step.
 - Adding a withdrawal moves your account and the benchmark by the same cents, and no pick.
 - With a fund whose close never changes and that pays nothing, a withdrawal that no contribution path is short on moves no step.
+- Splitting one symbol 2-for-1 partway through, with its later quantities doubled and its later prices, closes, and distributions halved, changes no path, step, pick, or warning, exactly.
 
 Hypothesis draws a ledger: one to five symbols, sometimes including the comparison fund itself; deposits, some written as e-Transfers, other routes, or cashback; withdrawals; buys, sales no larger than the shares held, dividends, interest, and fees; sometimes an extra column, a byte-order mark, and the closing line; and a fund with distributions, with a close on every date the ledger needs. When the ledger has deposits, purchases and withdrawals never take cash below zero. A ledger without deposits has no withdrawal. Some share counts and prices are chosen so that a lot's value lands exactly on a half cent, because random values almost never do. The harness writes each ledger as a case, runs both engines, compares every field, and checks every invariant. On a failure, Hypothesis shrinks the ledger. Save that small ledger as a fixture, compute its answer on paper, fix the engine that is wrong, and add an entry to `docs/mistakes.md`.
 
