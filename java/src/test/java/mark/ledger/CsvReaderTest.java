@@ -56,8 +56,7 @@ final class CsvReaderTest {
         rows(
             "2026-06-01,,,OTHER,,CorporateAction,MERGER,,,Stock A,,,0.5,,,",
             "2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,,,,5");
-    CsvReader.Error error =
-        assertInstanceOf(CsvReader.Error.class, CsvReader.read(activities));
+    CsvReader.Error error = assertInstanceOf(CsvReader.Error.class, CsvReader.read(activities));
     assertEquals("account", error.code());
     List<Activity> chosen =
         assertInstanceOf(CsvReader.Success.class, CsvReader.read(activities, "DEMO")).activities();
@@ -178,8 +177,7 @@ final class CsvReaderTest {
     List<Activity> activities =
         assertInstanceOf(
                 CsvReader.Success.class,
-                CsvReader.read(
-                    rows("2026-06-01,,,DEMO,,Trade,SELL,,,Stock A,,CAD,-1,10,0,10")))
+                CsvReader.read(rows("2026-06-01,,,DEMO,,Trade,SELL,,,Stock A,,CAD,-1,10,0,10")))
             .activities();
     Sell sale = assertInstanceOf(Sell.class, activities.get(0));
     assertEquals("1", sale.quantity());
