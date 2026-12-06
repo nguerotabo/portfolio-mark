@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 
 from ledgers import (
@@ -14,6 +15,7 @@ from ledgers import (
     plain,
     render,
     split_buy,
+    spreadsheet,
     trading_days,
     whole_cents,
     withdrawal_room,
@@ -72,3 +74,17 @@ def test_e_transfers_cashback_and_withdrawals_render_as_the_export_does() -> Non
     assert ",MoneyMovement,E_TRFIN,,,,,CAD,100,,,100" in lines[1]
     assert ",BonusPayment,CASHBACK,,,,,CAD,5,,,5" in lines[3]
     assert lines[5].endswith(",14:00:00,,DEMO,,MoneyMovement,EFT,,,,,CAD,-7.5,,,-7.5")
+
+
+def test_spreadsheet_money_has_a_dollar_sign_and_quoted_thousands() -> None:
+    assert spreadsheet(Decimal("-60")) == "-$60"
+    assert spreadsheet(Decimal("1234.5")) == '"$1,234.5"'
+    assert spreadsheet(Decimal("-1000000.25")) == '"-$1,000,000.25"'
+
+
+def test_an_export_style_case_chooses_its_account_past_another_accounts_row() -> None:
+    files = render(replace(_cash_ledger(), style="export"))
+    assert files["account.json"] == '{"account": "DEMO"}\n'
+    lines = files["activities.csv"].splitlines()
+    assert ",OTHER,Other account,,CorporateAction,CONSOLIDATION," in lines[1]
+    assert lines[3].endswith(",CAD,6,$10,0,-$60")

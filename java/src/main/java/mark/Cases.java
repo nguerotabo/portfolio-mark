@@ -182,6 +182,11 @@ public final class Cases {
       } else if (value instanceof BigDecimal amount) {
         // A shortfall or gap that is not a whole number of dollars stays that field, as text.
         node.put(field.getKey(), amount.toPlainString());
+      } else if (value instanceof List<?> texts) {
+        ArrayNode array = node.putArray(field.getKey());
+        for (Object text : texts) {
+          array.add((String) text);
+        }
       } else {
         throw new IllegalArgumentException(
             "Report field " + field.getKey() + " is " + value.getClass().getName());

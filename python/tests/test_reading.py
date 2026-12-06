@@ -1,4 +1,5 @@
-"""Reading rules the fixtures do not reach: unreadable cells, any MoneyMovement, a refund."""
+"""Reading rules the fixtures do not reach: unreadable cells, any MoneyMovement, a refund, zero
+cash, spreadsheet numbers, and a chosen account."""
 
 from __future__ import annotations
 
@@ -28,7 +29,9 @@ def read(tmp_path: Path, *rows: str, header: str = HEADER) -> dict:
 @pytest.mark.parametrize(
     ("column", "row", "header"),
     [
-        ("net_cash_amount", '2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,"1,000.00"', HEADER),
+        ("net_cash_amount", '2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,"1,00"', HEADER),
+        ("net_cash_amount", "2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,$-5", HEADER),
+        ("net_cash_amount", "2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,1e3", HEADER),
         ("net_cash_amount", "2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,0.001", HEADER),
         ("effective_time", "2026-06-01,25:00,,DEMO,,Interest,-,,,,,CAD,,,,1", HEADER),
         ("commission", "2026-06-01,,,DEMO,,Trade,BUY,,,Stock A,,CAD,1,10,abc,-10", HEADER),
@@ -52,3 +55,41 @@ def test_any_money_movement_reads_by_its_sign_and_a_refund_is_a_fee(tmp_path: Pa
     )
     kinds = [(row["type"], row["cash"]) for row in report["activities"]]
     assert kinds == [("deposit", 500), ("withdrawal", -500), ("fee", 100)]
+
+
+def test_cash_alone_says_which_way_money_went_and_zero_cash_is_skipped(tmp_path: Path) -> None:
+    report = read(
+        tmp_path,
+        "2026-06-01,,,DEMO,,BonusPayment,CASHBACK,,,,,CAD,0,,,0",
+        "2026-06-01,,,DEMO,,MoneyMovement,E_TRFOUT,,,,,CAD,5.0000,,,5",
+        "2026-06-02,,,DEMO,,MoneyMovement,EFT,,,,,CAD,,,,0.00",
+        "2026-06-02,,,DEMO,,BonusPayment,CASHBACK,,,,,CAD,,,,-1",
+        "2026-06-03,,,DEMO,,MoneyMovement,E_TRFIN,,,,,CAD,,,,-1",
+    )
+    kinds = [(row["type"], row["sourceRow"]) for row in report["activities"]]
+    assert kinds == [("deposit", 3), ("withdrawal", 5), ("withdrawal", 6)]
+
+
+def test_a_spreadsheet_number_reads_without_its_dollar_sign_and_commas(tmp_path: Path) -> None:
+    report = read(
+        tmp_path,
+        '2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,,,,"$1,250.00"',
+        '2026-06-01,,,DEMO,,Trade,BUY,,,Stock A,,CAD,1,"$1,250.00",$0,"-$1,250.00"',
+    )
+    deposit, buy = report["activities"]
+    assert deposit["cash"] == 125000
+    assert (buy["unitPrice"], buy["cash"]) == ("1250.00", -125000)
+
+
+def test_a_chosen_account_skips_the_other_accounts_rows_even_unreadable_ones(
+    tmp_path: Path,
+) -> None:
+    rows = (
+        "2026-06-01,,,OTHER,,CorporateAction,CONSOLIDATION,,,Stock A,,,0.5,,,",
+        "2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,,,,5",
+    )
+    error = read(tmp_path, *rows)["error"]
+    assert error["code"] == "account"
+    assert error["fields"] == {"row": 3, "accounts": ["OTHER", "DEMO"]}
+    (tmp_path / "account.json").write_text('{"account": "DEMO"}', encoding="utf-8")
+    assert [row["sourceRow"] for row in read(tmp_path, *rows)["activities"]] == [3]

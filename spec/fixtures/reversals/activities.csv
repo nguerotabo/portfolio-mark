@@ -1,0 +1,8 @@
+effective_date,effective_time,settlement_date,account_id,account_type,activity_type,activity_sub_type,description,direction,symbol,name,currency,quantity,unit_price,commission,net_cash_amount
+2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,"1,000.0000",,,"$1,000.00"
+2026-06-01,,,DEMO,,Trade,BUY,,,Stock A,,CAD,10,$50.00,$0.00,-$500.00
+2026-06-02,,,DEMO,,BonusPayment,CASHBACK,,,,,CAD,20.0000,,,20
+2026-06-03,,,DEMO,,BonusPayment,CASHBACK,,,,,CAD,-20.0000,,,-20
+2026-06-04,,,DEMO,,MoneyMovement,E_TRFOUT,,,,,CAD,-100.0000,,,-100
+2026-06-05,,,DEMO,,MoneyMovement,E_TRFOUT,,,,,CAD,100.0000,,,100
+2026-06-08,,,DEMO,,MoneyMovement,EFT,,,,,CAD,0.0000,,,0

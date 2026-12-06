@@ -523,6 +523,20 @@ Done when the six new fixtures match in both engines, compare agrees on generate
 
 Stop. No consolidation, split, or in-kind transfer until the spec says how its shares enter the replay.
 
+### Before the cold run — reversals, spreadsheet numbers, and choosing an account
+
+A rule change, run the way Changing a rule says. Each part reads a row the last block refused, where the reading is not a guess. Nothing new is replayed.
+
+1. A `MoneyMovement` reads by its cash alone, so a transfer that came back is a deposit. A negative `BonusPayment` is a withdrawal. A `MoneyMovement` or `BonusPayment` with zero cash is skipped.
+2. A number may carry a `$` and thousands commas, as a spreadsheet writes it. A date that is not `YYYY-MM-DD` still refuses, because `12/05/2026` has two readings.
+3. The account is chosen before any row is read. A file with more than one account refuses with `account`, listing every account id. The page offers them, and writes the chosen one into the case as `account.json`. The reader then skips every other account's rows, so the line numbers stay the file's.
+4. Fixtures: `transfer-out-sign` is replaced by `reversals` (a deposit and a purchase with spreadsheet numbers, a cashback, the cashback taken back, an e-Transfer out, the same transfer coming back, and a zero-cash row). `account-choice` is the `sale-quantity-sign` case with another account's rows between its lines, and an `account.json`. `refuse-account` lists both accounts. That makes 39 fixtures.
+5. Java, then Python from the spec diff. The generator's export-style file adds another account's row, an `account.json`, and spreadsheet cash.
+
+Done when both new fixtures match in both engines, compare agrees on generated ledgers, and a two-account file can be compared one account at a time on the page.
+
+Stop. Still no dividend without a symbol, no trade whose cash does not add up, no date with two readings, and no second currency.
+
 ### 18–24 January — cold run
 
 A cold run, a README, the likely questions, and a 90-second backup. All of it is yours. About 11 hours.

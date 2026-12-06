@@ -105,6 +105,36 @@ def read_activities(path: str) -> list[RawRow]:
         return rows
 
 
+def read_account(path: str) -> str | None:
+    """The account `account.json` names, or None when the case has none."""
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8-sig") as handle:
+        account = json.load(handle)["account"]
+    if not isinstance(account, str):
+        raise ValueError(f"account.json needs account as text: {path}")
+    return account
+
+
+def choose_account(rows: list[RawRow], account: str | None) -> list[RawRow]:
+    """The chosen account's rows, before any row is read. Without a choice, a second account
+    refuses, naming its first line and every account id in the order each first appears."""
+    if account is not None:
+        return [row for row in rows if row.fields["account_id"] == account]
+    accounts: list[str] = []
+    second_line = 0
+    for row in rows:
+        if row.fields["account_id"] not in accounts:
+            accounts.append(row.fields["account_id"])
+            if len(accounts) == 2:
+                second_line = row.line
+    if len(accounts) > 1:
+        raise Refusal(
+            "account", {"row": second_line, "accounts": accounts}, "Second account present."
+        )
+    return rows
+
+
 @dataclass(frozen=True)
 class Series:
     dates: tuple[date, ...]

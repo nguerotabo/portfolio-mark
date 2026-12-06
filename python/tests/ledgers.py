@@ -65,6 +65,8 @@ TYPES = {
 }
 EXTRA_COLUMN = ("account_name", "Demo account")
 CLOSING_LINE = '"As of 2024-01-20 18:40 GMT-05:00"'
+# Another account's row the readers would refuse, which account.json makes them skip.
+OTHER_ACCOUNT_ROW = "2024-01-08,,,OTHER,,CorporateAction,CONSOLIDATION,,,Stock X,,,0.5,,,"
 START = date(2024, 1, 8)
 
 
@@ -477,7 +479,17 @@ def render(ledger: Ledger) -> dict[str, str]:
         files["distributions.csv"] = (
             f"symbol,ex_date,amount_per_share\n{FUND},{ex_date},{plain(ledger.distribution)}\n"
         )
+    if ledger.style == "export":
+        files["account.json"] = '{"account": "' + ACCOUNT + '"}\n'
     return files
+
+
+def spreadsheet(value: Decimal) -> str:
+    """Money the way a spreadsheet re-saves it, `-$1,234.5`, quoted when it holds a comma."""
+    sign = "-" if value < 0 else ""
+    whole, _, cents = plain(abs(value)).partition(".")
+    text = sign + "$" + f"{int(whole):,}" + ("." + cents if cents else "")
+    return f'"{text}"' if "," in text else text
 
 
 def case_text(ledger: Ledger) -> str:
@@ -492,6 +504,10 @@ def _activities(ledger: Ledger) -> str:
         header.insert(header.index("account_id") + 1, EXTRA_COLUMN[0])
         header[0] = "\ufeff" + header[0]
     lines = [",".join(header)]
+    if export:
+        other = OTHER_ACCOUNT_ROW.split(",")
+        other.insert(HEADER.split(",").index("account_id") + 1, "Other account")
+        lines.append(",".join(other))
     for row in ledger.rows:
         fields = _activity(ledger, row)
         if export:
@@ -504,13 +520,14 @@ def _activities(ledger: Ledger) -> str:
 
 def _activity(ledger: Ledger, row: Row) -> list[str]:
     kind = TYPES[ledger.style][row.kind]
+    money = spreadsheet if ledger.style == "export" else plain
     quantity = ""
     price = ""
     commission = ""
     if row.kind in ("buy", "sell"):
         # The real export prints a sale's quantity with a minus.
         quantity = plain(-row.shares if row.kind == "sell" else row.shares)
-        price = plain(row.price)
+        price = money(row.price)
         commission = "0"
     elif row.kind in ("dividend", "transfer", "cashback", "withdrawal"):
         # The quantity column copies the cash and is ignored.
@@ -531,7 +548,7 @@ def _activity(ledger: Ledger, row: Row) -> list[str]:
         quantity,
         price,
         commission,
-        plain(row.cash),
+        money(row.cash),
     ]
     return fields
 

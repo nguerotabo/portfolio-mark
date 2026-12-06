@@ -358,6 +358,35 @@ input:focus {
   opacity: 0.45;
 }
 
+.accounts {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.accounts button {
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0.35rem 0.9rem;
+}
+
+.accounts button[aria-pressed="true"] {
+  font-weight: 700;
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.accounts button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 .busy {
   align-items: center;
   color: var(--muted);
