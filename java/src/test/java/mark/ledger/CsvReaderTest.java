@@ -178,8 +178,7 @@ final class CsvReaderTest {
     List<Activity> activities =
         assertInstanceOf(
                 CsvReader.Success.class,
-                CsvReader.read(
-                    rows("2026-06-01,,,DEMO,,Trade,SELL,,,Stock A,,CAD,-1,10,0,10")))
+                CsvReader.read(rows("2026-06-01,,,DEMO,,Trade,SELL,,,Stock A,,CAD,-1,10,0,10")))
             .activities();
     Sell sale = assertInstanceOf(Sell.class, activities.get(0));
     assertEquals("1", sale.quantity());
