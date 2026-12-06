@@ -9,6 +9,7 @@ import mark.ledger.Activity;
 import mark.ledger.Buy;
 import mark.ledger.CsvReader;
 import mark.ledger.Deposit;
+import mark.ledger.Fee;
 import mark.ledger.Interest;
 import mark.ledger.Tax;
 import mark.ledger.Withdrawal;
@@ -18,8 +19,8 @@ import mark.market.Market;
  * All on day one and fund on your dates. Each contribution is its own fund lot. Neither path sells
  * because a stock was sold. A withdrawal sells fund shares worth its dollars, the same fraction
  * from every lot the path holds, and the proceeds stay inside each lot. Each lot is paid the fund's
- * distributions inside its single rounding. Interest and tax are cash on both, and a withdrawal
- * takes its dollars out of that cash.
+ * distributions inside its single rounding. Interest, tax, and fees are cash on both, and a
+ * withdrawal takes its dollars out of that cash.
  *
  * <p>Proves walkthrough, weekend-deposit, as-of-input, buys-only, half-cent,
  * dividend-and-distribution, self-holding, withdrawal, withdrawal-weekend, withdrawal-shortfall,
@@ -56,11 +57,13 @@ public final class ContributionPaths {
       held.add(new Distributions.Held(filled, shares));
     }
 
-    private long toCents(Rational asOfClose, List<Market.Distribution> owed) {
+    private long toCents(Rational asOfClose, List<Distributions.Owed> owed) {
       Rational paid = Rational.ZERO;
-      for (Market.Distribution distribution : owed) {
-        Rational amount = Distributions.amount(distribution);
-        paid = paid.add(Distributions.heldBefore(held, distribution.exDate()).multiply(amount));
+      for (Distributions.Owed distribution : owed) {
+        paid =
+            paid.add(
+                Distributions.heldBefore(held, distribution.exDate())
+                    .multiply(distribution.amount()));
       }
       return shares.multiply(asOfClose).add(proceeds).add(paid).toCents();
     }
@@ -103,7 +106,7 @@ public final class ContributionPaths {
       return enough;
     }
 
-    private long toCents(Rational asOfClose, List<Market.Distribution> owed) {
+    private long toCents(Rational asOfClose, List<Distributions.Owed> owed) {
       long cents = 0;
       for (FundLot lot : lots) {
         cents += lot.toCents(asOfClose, owed);
@@ -140,6 +143,8 @@ public final class ContributionPaths {
         interestAndTax += interest.cash();
       } else if (activity instanceof Tax tax) {
         interestAndTax += tax.cash();
+      } else if (activity instanceof Fee fee) {
+        interestAndTax += fee.cash();
       }
     }
 
@@ -157,7 +162,7 @@ public final class ContributionPaths {
     if (valuation instanceof Market.Missing missing) {
       return new Refused(missing.error(), first.sourceRow());
     }
-    Rational dayOneClose = close(dayOne);
+    Rational dayOneClose = close(dayOne, market, asOfDate);
     LocalDate dayOneFilled = Distributions.fillDate((Market.Found) dayOne, first.date(), asOfDate);
 
     Path allOnDayOne = new Path("allOnDayOne");
@@ -179,13 +184,14 @@ public final class ContributionPaths {
         }
         LocalDate filled =
             Distributions.fillDate((Market.Found) trade, contribution.date(), asOfDate);
-        fundOnYourDates.buy(Rational.ofCents(contribution.cents()).divide(close(trade)), filled);
+        fundOnYourDates.buy(
+            Rational.ofCents(contribution.cents()).divide(close(trade, market, asOfDate)), filled);
       } else if (activity instanceof Withdrawal withdrawal) {
         Market.Lookup trade = market.tradeClose(fund, withdrawal.date(), asOfDate);
         if (trade instanceof Market.Missing missing) {
           return new Refused(missing.error(), withdrawal.sourceRow());
         }
-        Rational close = close(trade);
+        Rational close = close(trade, market, asOfDate);
         Rational wanted = Rational.ofCents(-withdrawal.cash()).divide(close);
         LocalDate filled =
             Distributions.fillDate((Market.Found) trade, withdrawal.date(), asOfDate);
@@ -198,8 +204,8 @@ public final class ContributionPaths {
       }
     }
 
-    Rational asOfClose = close(valuation);
-    List<Market.Distribution> owed = Distributions.owed(market, fund, asOfDate);
+    Rational asOfClose = close(valuation, market, asOfDate);
+    List<Distributions.Owed> owed = Distributions.owed(market, fund, asOfDate);
     long cash = interestAndTax - withdrawn;
     return new Values(
         allOnDayOne.toCents(asOfClose, owed) + cash,
@@ -207,7 +213,7 @@ public final class ContributionPaths {
         List.copyOf(shortfalls));
   }
 
-  private static Rational close(Market.Lookup lookup) {
-    return Rational.parse(((Market.Found) lookup).close());
+  private static Rational close(Market.Lookup lookup, Market.Book market, LocalDate asOfDate) {
+    return Splits.close(market, (Market.Found) lookup, asOfDate);
   }
 }

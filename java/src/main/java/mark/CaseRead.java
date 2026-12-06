@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import mark.analytics.Splits;
 import mark.ledger.Activity;
 import mark.ledger.CsvReader;
 import mark.market.Market;
@@ -37,7 +38,8 @@ public sealed interface CaseRead
       implements CaseRead {}
 
   static CaseRead read(Path caseFolder) {
-    CsvReader activities = CsvReader.read(caseFolder.resolve("activities.csv"));
+    CsvReader activities =
+        CsvReader.read(caseFolder.resolve("activities.csv"), account(caseFolder));
     if (activities instanceof CsvReader.Error error) {
       return new Refused(error);
     }
@@ -67,7 +69,28 @@ public sealed interface CaseRead
                 Map.of("asOf", asOfDate.toString(), "lastActivity", last.toString()),
                 "As-of date " + asOfDate + " is before the last activity " + last + "."));
       }
+      CsvReader.Error unmatched = Splits.unmatched(rows, market);
+      if (unmatched != null) {
+        return new Refused(unmatched);
+      }
       return new WithRun(rows, List.copyOf(warnings), asOfDate, fund.asText(), market);
+    } catch (IOException ex) {
+      throw new UncheckedIOException(ex);
+    }
+  }
+
+  /** The account named by {@code account.json}, or null when the case has none. */
+  private static String account(Path caseFolder) {
+    Path accountFile = caseFolder.resolve("account.json");
+    if (!Files.exists(accountFile)) {
+      return null;
+    }
+    try {
+      JsonNode account = new ObjectMapper().readTree(accountFile.toFile()).get("account");
+      if (account == null || !account.isTextual()) {
+        throw new IllegalArgumentException("account.json needs account as text: " + accountFile);
+      }
+      return account.asText();
     } catch (IOException ex) {
       throw new UncheckedIOException(ex);
     }

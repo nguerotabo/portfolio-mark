@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "type",
+    "fields": { "type": "CorporateAction", "subType": "MERGER", "row": 3 },
+    "message": "Unknown type CorporateAction MERGER at row 3."
+  }
+}

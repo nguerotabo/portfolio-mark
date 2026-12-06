@@ -110,6 +110,28 @@ public record ReportRow(
               tax.quantity(),
               tax.unitPrice(),
               tax.cash());
+      case Fee fee ->
+          row(
+              "fee",
+              fee.sourceRow(),
+              fee.date(),
+              fee.time(),
+              fee.symbol(),
+              fee.currency(),
+              fee.quantity(),
+              fee.unitPrice(),
+              fee.cash());
+      case Split split ->
+          row(
+              "split",
+              split.sourceRow(),
+              split.date(),
+              split.time(),
+              split.symbol(),
+              split.currency(),
+              split.quantity(),
+              split.unitPrice(),
+              split.cash());
     };
   }
 
