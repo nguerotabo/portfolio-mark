@@ -34,7 +34,7 @@ On a `MoneyMovement` row and a `BonusPayment` row the quantity column is not a s
 
 # Reading the file
 
-The real export uses these types and sub-types. `Trade` plus `BUY` is a buy.`Trade` plus `SELL` is a sale. `MoneyMovement` plus `EFT` with positive cash is a deposit, and with negative cash it is a withdrawal. `MoneyMovement` plus `E_TRFIN`, an Interac e-Transfer in, with positive cash is a deposit. `BonusPayment` plus `CASHBACK`, cashback paid into the account, with positive cash is a deposit. Cashback is money from outside the account, not a return on what the account holds, so the contribution paths invest it on its date like any other deposit. An `E_TRFIN` or `CASHBACK` row whose cash is not positive causes a `type` refusal. A withdrawal in a file with no deposits refuses the run, and the error names the row: without deposits, nothing in the file shows where the withdrawn money came from. `Dividend` plus `-` is a dividend. A dividend names a symbol; a dividend row with an empty symbol refuses the run, and the error names the row. `Interest` plus `-` is interest. `Tax` plus `NRT` is a non-resident tax. On dividend, interest, and tax rows the quantity column copies the cash and is ignored. Any other type, or any sub-type not listed here, refuses the run, and the error names the type and the sub-type. A blank or unknown `activity_sub_type` causes a `type` refusal. 
+The real export uses these types and sub-types. `Trade` plus `BUY` is a buy.`Trade` plus `SELL` is a sale. `MoneyMovement` plus `EFT` with positive cash is a deposit, and with negative cash it is a withdrawal. `MoneyMovement` plus `E_TRFIN`, an Interac e-Transfer in, with positive cash is a deposit. `BonusPayment` plus `CASHBACK`, cashback paid into the account, with positive cash is a deposit. Cashback is money from outside the account, not a return on what the account holds, so the contribution paths invest it on its date like any other deposit. An `E_TRFIN` or `CASHBACK` row whose cash is not positive causes a `type` refusal. A withdrawal in a file with no deposits refuses the run, and the error names the row: without deposits, nothing in the file shows where the withdrawn money came from. `Dividend` plus `-` is a dividend. A dividend names a symbol; a dividend row with an empty symbol refuses the run, and the error names the row. `Interest` plus `-` is interest. `Tax` plus `NRT` is a non-resident tax. On dividend, interest, and tax rows the quantity column copies the cash and is ignored. Any other type, or any sub-type not listed here, refuses the run, and the error names the type and the sub-type. A blank or unknown `activity_sub_type` causes a `type` refusal. A blank cash cell on such a row is still that `type` refusal. The reader names the row and does not fail while parsing the cash. 
 
 Every number is parsed from its text into an exact value. `185.8904` never passes through a float or a double.
 
@@ -42,7 +42,7 @@ The trade date is `effective_date`. Ignore `settlement_date`. Ignore an executed
 
 Sort by `effective_date`, then `effective_time`. A row with no time sorts before the timed rows on its date. Rows with the same timestamp keep file order. Lots are not merged. An empty time is placed on at the top of the of the rows (sorted by `effective_date`)
 
-Cash is always `net_cash_amount`. It is what moved, so it is never recomputed.  In the case of a `Trade` plus `BUY`, the buy's cash is (shares times price plus commission) * negative, and a sale's cash should equal shares times price minus commission. Quantities and prices both print to four decimals, so the tolerance is `0.00005 × price` plus `0.00005 × shares` plus half a cent. The tolerance and the gap are both in dollars, the CSV's unit, before `net_cash_amount` is multiplied by 100. The gap is the absolute difference between `net_cash_amount` and the expected cash. Half a cent in that sum is `$0.005`. Every trade in the real export falls inside that tolerance, and the worst gap is under half a cent. Outside the tolerance, the run refuses.
+Cash is always `net_cash_amount`. It is what moved, so it is never recomputed. On a trade, the share count is the size of the quantity. A sale whose quantity is printed as `-1` is stored and replayed as `1`. The cash column keeps its own sign. In the case of a `Trade` plus `BUY`, the buy's cash is (shares times price plus commission) * negative, and a sale's cash should equal shares times price minus commission. Quantities and prices both print to four decimals, so the tolerance is `0.00005 × price` plus `0.00005 × shares` plus half a cent. The tolerance and the gap are both in dollars, the CSV's unit, before `net_cash_amount` is multiplied by 100. The gap is the absolute difference between `net_cash_amount` and the expected cash. Half a cent in that sum is `$0.005`. Every trade in the real export falls inside that tolerance, and the worst gap is under half a cent. Outside the tolerance, the run refuses.
 
 When the file has deposits, your cash, the running sum of `net_cash_amount`, must be zero or more at the end of every day. Below zero means the file is missing an earlier deposit or transfer, and the run refuses. A withdrawal counts in that sum like any other row, so a withdrawal of money the file never deposited refuses here. The real export's whole file does this on one day. The slice in `exports/activities-slice.csv` stops before that day, and that slice is the real export's later run. This is a note about that one file. A run reads the case folder it was given.
 
@@ -162,7 +162,7 @@ Self-holding check. $1,000 of the comparison fund, filled at the $50 close, is 2
 
 # Refusals
 
-A refusal stops the whole run and returns one error: a code, the fields its row names, and a message for people. There is no partial report. Each code is its fixture's name without `refuse-`, for example `missing-close`. When two rules fail, the run returns the refusal it hits first while walking the rows in sort order, and then stops.
+A refusal stops the whole run and returns one error: a code, the fields its row names, and a message for people. There is no partial report. Each code is its fixture's name without `refuse-`, for example `missing-close`. When two rules fail, the run returns the first one in this order, and then stops. First, each row is read on its own, in file order: its type, a dividend's symbol, and a trade's cash. Then the rows are walked in sort order: at each new date, the previous day's cash below zero; then, on each row, a withdrawal in a file with no deposits, a second currency, and a second account; after the last row, that day's cash below zero. Then the as-of date. Then the replay. So a row the reader does not know refuses with `type` even when its currency is blank.
 
 | Refusal | Code | The error names |
 | --- | --- | --- |
@@ -196,6 +196,8 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 | `price-jump` | `symbol`, `date`, `previousDate` |
 | `withdrawal-shortfall` | `date`, `path` |
 
+`gap` and `shortfall` are dollars, the CSV's unit, kept exact. A whole number of dollars is an integer. Anything else is a string holding the exact decimal with no trailing zeros, for example `"0.25"`, so the refusal is still a report.
+
 ## Warnings 
 
 `warnings` is an array. Each warning has `code`, `fields`, and `message`. A warning does not stop the run.
@@ -210,7 +212,7 @@ In a `withdrawal-shortfall` warning, `date` is the withdrawal row's date, and `p
 
 # Report
 
-Money fields are integer cents. Quantities and prices are strings, exactly as the CSV printed them, never JSON numbers. Dates are `YYYY-MM-DD`. Activities keep their sort order. Picks go by symbol in ASCII order, and lots by purchase. None is `null`.
+Money fields are integer cents. Quantities and prices are strings, never JSON numbers. A price is exactly as the CSV printed it, and so is a quantity, except on a trade: there the quantity is the share count, the printed text without a leading minus, so a sale printed as `-4` is `4`. Dates are `YYYY-MM-DD`. Activities keep their sort order. Picks go by symbol in ASCII order, and lots by purchase. None is `null`.
 
 `asOf` is a date. `fund` is a string.
 

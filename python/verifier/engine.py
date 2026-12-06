@@ -381,16 +381,21 @@ def _walk(case_dir: str) -> dict[str, Any]:
         by_symbol = read_distributions(os.path.join(case_dir, "distributions.csv"))
         replay = Replay(run, prices, by_symbol.get(run.fund, {}), has_deposit)
 
+    # Each row's own reading rules come first, in file order, before any check across rows.
+    normalized = {raw.line: normalize(raw) for raw in raws}
+
     activities: list[Activity] = []
     account = currency = None
     running = 0
     current_day = None
     for raw in ordered:
-        day = sort_key(raw)[0]
-        if current_day is not None and day != current_day and has_deposit:
+        act = normalized[raw.line]
+        if current_day is not None and act.day != current_day and has_deposit:
             _check_end_of_day(current_day, running)
-        current_day = day
+        current_day = act.day
 
+        if act.kind == "withdrawal" and not has_deposit:
+            raise Refusal("withdrawal", {"row": raw.line}, "Withdrawal in a file with no deposits.")
         # The first row in sort order sets the account and the currency.
         row_currency, row_account = raw.fields["currency"], raw.fields["account_id"]
         if currency is None:
@@ -403,23 +408,20 @@ def _walk(case_dir: str) -> dict[str, Any]:
             )
         if row_account != account:
             raise Refusal("account", {"row": raw.line}, "Second account present.")
-
-        act = normalize(raw)
-        if act.kind == "withdrawal" and not has_deposit:
-            raise Refusal("withdrawal", {"row": raw.line}, "Withdrawal in a file with no deposits.")
         running += act.cash
-
-        if replay is not None:
-            if act.day > run.as_of:
-                raise Refusal(
-                    "as-of",
-                    {"asOf": run.as_of.isoformat(), "lastActivity": last_activity.isoformat()},
-                    "As of date is before last activity.",
-                )
-            replay.apply(act)
         activities.append(act)
     if current_day is not None and has_deposit:
         _check_end_of_day(current_day, running)
+
+    if replay is not None:
+        if last_activity is not None and last_activity > run.as_of:
+            raise Refusal(
+                "as-of",
+                {"asOf": run.as_of.isoformat(), "lastActivity": last_activity.isoformat()},
+                "As of date is before last activity.",
+            )
+        for act in activities:
+            replay.apply(act)
 
     warnings = price_warnings(prices)
     rows = [act.to_dict() for act in activities]

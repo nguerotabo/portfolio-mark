@@ -158,6 +158,31 @@ final class CsvReaderTest {
   }
 
   @Test
+  void aSalePrintedWithAMinusIsStoredAsAPositiveShareCount() throws Exception {
+    List<Activity> activities =
+        assertInstanceOf(
+                CsvReader.Success.class,
+                CsvReader.read(rows("2026-06-01,,,DEMO,,Trade,SELL,,,Stock A,,CAD,-1,10,0,10")))
+            .activities();
+    Sell sale = assertInstanceOf(Sell.class, activities.get(0));
+    assertEquals("1", sale.quantity());
+    assertEquals(1000L, sale.cash());
+  }
+
+  @Test
+  void aBlankCashCellOnAnUnknownRowRefusesTheType() throws Exception {
+    CsvReader.Error error =
+        assertInstanceOf(
+            CsvReader.Error.class,
+            CsvReader.read(
+                rows("2026-06-01,,,DEMO,,CorporateAction,CONSOLIDATION,,,Stock A,,CAD,0.5,,,")));
+    assertEquals("type", error.code());
+    assertEquals("CorporateAction", error.fields().get("type"));
+    assertEquals("CONSOLIDATION", error.fields().get("subType"));
+    assertEquals(2, error.fields().get("row"));
+  }
+
+  @Test
   void eTransferOrCashbackWithoutPositiveCashIsAType() throws Exception {
     CsvReader.Error transfer =
         assertInstanceOf(

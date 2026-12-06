@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -11,6 +13,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class CaseReadTest {
+  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final String HEADER =
+      "effective_date,effective_time,settlement_date,account_id,account_type,activity_type,activity_sub_type,description,direction,symbol,name,currency,quantity,unit_price,commission,net_cash_amount\n";
 
   @Test
   void aRunFileSuppliesTheAsOfDateAndTheFund() {
@@ -51,11 +56,44 @@ final class CaseReadTest {
   }
 
   @Test
+  void aFractionalShortfallIsTextInTheReport(@TempDir Path folder) throws Exception {
+    Files.writeString(
+        folder.resolve("activities.csv"),
+        HEADER
+            + """
+            2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,10,,,10
+            2026-06-02,,,DEMO,,Trade,BUY,,,Stock A,,CAD,1,10.25,0,-10.25
+            """);
+    JsonNode shortfall = refusal(folder, "cash-below-zero").get("shortfall");
+    assertTrue(shortfall.isTextual());
+    assertEquals("0.25", shortfall.asText());
+  }
+
+  @Test
+  void aFractionalGapIsTextInTheReport(@TempDir Path folder) throws Exception {
+    Files.writeString(
+        folder.resolve("activities.csv"),
+        HEADER
+            + """
+            2026-06-01,,,DEMO,,Trade,BUY,,,Stock A,,CAD,1,10,0,-10.25
+            """);
+    JsonNode gap = refusal(folder, "cash").get("gap");
+    assertTrue(gap.isTextual());
+    assertEquals("0.25", gap.asText());
+  }
+
+  @Test
   void aReaderRefusalStopsBeforeTheRunFile() {
     CaseRead.Refused read =
         assertInstanceOf(CaseRead.Refused.class, CaseRead.read(fixture("refuse-column")));
     assertEquals("column", read.error().code());
     assertEquals("symbol", read.error().fields().get("column"));
+  }
+
+  private static JsonNode refusal(Path folder, String code) throws Exception {
+    JsonNode error = JSON.readTree(Cases.reportJson(folder)).get("error");
+    assertEquals(code, error.get("code").asText());
+    return error.get("fields");
   }
 
   private static Path fixture(String name) {

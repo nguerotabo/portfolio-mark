@@ -15,14 +15,25 @@ _UNIT_TOLERANCE = Fraction(5, 100000)
 _HALF_CENT = Fraction(1, 200)
 
 
-def dollars_json(amount: Fraction) -> int | float:
+def dollars_json(amount: Fraction) -> int | str:
     """Dollar amounts in an error's fields (the cash `gap`, the below-zero `shortfall`).
 
-    A whole amount is an integer. Anything else is a JSON number.
+    A whole amount is an integer. Anything else is a string holding the exact decimal, with no
+    trailing zeros.
     """
     if amount.denominator == 1:
         return int(amount)
-    return float(amount)
+    # Both amounts come from four-decimal numbers, so the decimal ends.
+    places = 0
+    scaled = abs(amount)
+    while scaled.denominator != 1:
+        if places > 40:
+            raise ValueError(f"{amount} has no finite decimal")
+        scaled *= 10
+        places += 1
+    digits = str(int(scaled)).rjust(places + 1, "0")
+    sign = "-" if amount < 0 else ""
+    return f"{sign}{digits[:-places]}.{digits[-places:]}"
 
 
 @dataclass(frozen=True)
@@ -126,8 +137,11 @@ def normalize(raw: RawRow) -> Activity:
     kind = _classify(raw)
     cents = cash_cents(raw)
     shares = Fraction(0)
+    quantity = fields["quantity"] or None
     if kind in ("buy", "sale"):
-        shares = parse_number(fields["quantity"])
+        # A trade's share count is the printed size. The export prints a sale's quantity as -4.
+        quantity = fields["quantity"].removeprefix("-")
+        shares = parse_number(quantity)
         _check_trade_cash(raw, kind, shares, parse_number(fields["unit_price"]), cents)
     return Activity(
         row=raw.line,
@@ -136,7 +150,7 @@ def normalize(raw: RawRow) -> Activity:
         kind=kind,
         symbol=fields["symbol"],
         currency=fields["currency"],
-        quantity=fields["quantity"] or None,
+        quantity=quantity,
         unit_price=fields["unit_price"] or None,
         cash=cents,
         shares=shares,

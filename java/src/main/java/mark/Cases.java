@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -178,6 +179,9 @@ public final class Cases {
         node.put(field.getKey(), ((Number) value).longValue());
       } else if (value instanceof String text) {
         node.put(field.getKey(), text);
+      } else if (value instanceof BigDecimal amount) {
+        // A shortfall or gap that is not a whole number of dollars stays that field, as text.
+        node.put(field.getKey(), amount.toPlainString());
       } else {
         throw new IllegalArgumentException(
             "Report field " + field.getKey() + " is " + value.getClass().getName());
