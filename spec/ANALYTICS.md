@@ -162,7 +162,7 @@ Self-holding check. $1,000 of the comparison fund, filled at the $50 close, is 2
 
 # Refusals
 
-A refusal stops the whole run and returns one error: a code, the fields its row names, and a message for people. There is no partial report. Each code is its fixture's name without `refuse-`, for example `missing-close`. When two rules fail, the run returns the refusal it hits first while walking the rows in sort order, and then stops.
+A refusal stops the whole run and returns one error: a code, the fields its row names, and a message for people. There is no partial report. Each code is its fixture's name without `refuse-`, for example `missing-close`. When two rules fail, the run returns the first one in this order, and then stops. First, each row is read on its own, in file order: its type, a dividend's symbol, and a trade's cash. Then the rows are walked in sort order: at each new date, the previous day's cash below zero; then, on each row, a withdrawal in a file with no deposits, a second currency, and a second account; after the last row, that day's cash below zero. Then the as-of date. Then the replay. So a row the reader does not know refuses with `type` even when its currency is blank.
 
 | Refusal | Code | The error names |
 | --- | --- | --- |
@@ -196,6 +196,8 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 | `price-jump` | `symbol`, `date`, `previousDate` |
 | `withdrawal-shortfall` | `date`, `path` |
 
+`gap` and `shortfall` are dollars, the CSV's unit, kept exact. A whole number of dollars is an integer. Anything else is a string holding the exact decimal with no trailing zeros, for example `"0.25"`, so the refusal is still a report.
+
 ## Warnings 
 
 `warnings` is an array. Each warning has `code`, `fields`, and `message`. A warning does not stop the run.
@@ -210,7 +212,7 @@ In a `withdrawal-shortfall` warning, `date` is the withdrawal row's date, and `p
 
 # Report
 
-Money fields are integer cents. Quantities and prices are strings, exactly as the CSV printed them, never JSON numbers. Dates are `YYYY-MM-DD`. Activities keep their sort order. Picks go by symbol in ASCII order, and lots by purchase. None is `null`.
+Money fields are integer cents. Quantities and prices are strings, never JSON numbers. A price is exactly as the CSV printed it, and so is a quantity, except on a trade: there the quantity is the share count, the printed text without a leading minus, so a sale printed as `-4` is `4`. Dates are `YYYY-MM-DD`. Activities keep their sort order. Picks go by symbol in ASCII order, and lots by purchase. None is `null`.
 
 `asOf` is a date. `fund` is a string.
 

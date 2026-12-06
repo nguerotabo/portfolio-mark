@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "type",
+    "fields": { "type": "CorporateAction", "subType": "CONSOLIDATION", "row": 3 },
+    "message": "Unknown type CorporateAction CONSOLIDATION at row 3."
+  }
+}

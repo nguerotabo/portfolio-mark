@@ -469,7 +469,8 @@ def _activity(ledger: Ledger, row: Row) -> str:
     price = ""
     commission = ""
     if row.kind in ("buy", "sell"):
-        quantity = plain(row.shares)
+        # The real export prints a sale's quantity with a minus.
+        quantity = plain(-row.shares if row.kind == "sell" else row.shares)
         price = plain(row.price)
         commission = "0"
     elif row.kind in ("dividend", "transfer", "cashback", "withdrawal"):
