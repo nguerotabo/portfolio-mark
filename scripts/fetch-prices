@@ -16,9 +16,13 @@ file and run.json, TICKER is what Yahoo Finance calls it. A bare TICKER uses its
 
 With --upload, each argument is a symbol from the activities file, or the comparison fund. A
 symbol that contains a dot is the Yahoo ticker. Otherwise it tries SYMBOL.TO, then SYMBOL, and
-keeps the first that returns rows. A symbol neither returns gets no closes and is named in
-SOURCES.md, so Java refuses with a missing close if it needs one. The last line on stdout is a
-JSON summary, and it names the splits inside the dates.
+keeps the first that has a close on the date that symbol has to be priced on, or within 7 days
+after it. A symbol in activities.csv is priced from its own first activity, and only the account
+in account.json when that file is present. The comparison fund, named in run.json, is priced from
+--start, including when the file also holds that fund. A listing with only later rows is skipped.
+A symbol none of the tickers can price gets no closes and is named in SOURCES.md, so Java refuses
+with a missing close if it needs one. The last line on stdout is a JSON summary, and it names the
+splits inside the dates.
 
 Writes prices.csv (symbol,date,close), distributions.csv (symbol,ex_date,amount_per_share) when
 any symbol paid one, splits.csv (symbol,date,new_shares,old_shares) when any symbol split inside
@@ -40,6 +44,8 @@ from pathlib import Path
 
 CLOSE_PLACES = Decimal("0.0001")
 AMOUNT_PLACES = Decimal("0.000001")
+# A close on the day a symbol has to be priced, or on the 7th day after it, counts.
+CLOSE_WINDOW = dt.timedelta(days=7)
 # Yahoo Finance gives a ratio as a float, such as 0.1 for a 1-for-10 consolidation.
 MOST_SHARES_IN_A_RATIO = 1000
 
@@ -104,9 +110,14 @@ def main():
     args, pairs = parse_args()
     import yfinance
 
+    anchors = {}
+    if args.upload:
+        anchors = upload_anchors(args.out, args.start, [symbol for symbol, _ in pairs])
     closes, distributions, splits, used = [], [], [], []
     for symbol, tickers in pairs:
-        ticker, history = first_with_rows(yfinance, tickers, args.start, args.end)
+        ticker, history = first_with_rows(
+            yfinance, tickers, args.start, args.end, anchors.get(symbol)
+        )
         if ticker is None and not args.upload:
             sys.exit(f"No rows for {tickers[0]} from {args.start} to {args.end}.")
         used.append((symbol, ticker, tickers))
@@ -142,7 +153,7 @@ def main():
         write_csv(split_file, ["symbol", "date", "new_shares", "old_shares"], splits)
     elif split_file.exists():
         split_file.unlink()
-    write_sources(args, used, len(closes), len(distributions), sorted(splits))
+    write_sources(args, used, len(closes), len(distributions), sorted(splits), anchors)
     if args.upload:
         summary = {
             "closes": len(closes),
@@ -163,8 +174,75 @@ def main():
         )
 
 
-def first_with_rows(yfinance, tickers, start, end):
-    """The first ticker that returns rows over the dates, with those rows, or (None, None)."""
+def upload_anchors(folder, start, symbols):
+    """The day each uploaded symbol has to be priced on.
+
+    A symbol in the activities file uses its own first activity. The comparison fund uses `start`,
+    the file's first activity, including when the file also holds that fund. A symbol with no row
+    uses `start` too.
+    """
+    fund = json_text(folder / "run.json", "fund")
+    account = json_text(folder / "account.json", "account")
+    firsts = first_activity_dates(folder / "activities.csv", account)
+    anchors = {}
+    for symbol in symbols:
+        if symbol == fund or symbol not in firsts:
+            anchors[symbol] = start
+        else:
+            anchors[symbol] = firsts[symbol]
+    return anchors
+
+
+def json_text(path, field):
+    """One text field from a small JSON file, or None when the file or the field is absent."""
+    if not path.exists():
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8")).get(field)
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return None
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def first_activity_dates(path, account):
+    """The earliest activity date of each symbol, for one account when `account` is set."""
+    if not path.exists():
+        return {}
+    firsts = {}
+    with path.open(newline="", encoding="utf-8-sig") as file:
+        reader = csv.DictReader(file)
+        names = reader.fieldnames or []
+        date_column = next(
+            (name for name in ("effective_date", "transaction_date") if name in names), None
+        )
+        if date_column is None or "symbol" not in names:
+            return {}
+        for row in reader:
+            first = next(iter(row.values()), "") or ""
+            if first.strip().startswith("As of"):
+                continue
+            if account is not None and row.get("account_id") != account:
+                continue
+            symbol = (row.get("symbol") or "").strip()
+            if not symbol:
+                continue
+            try:
+                day = dt.date.fromisoformat((row.get(date_column) or "").strip())
+            except ValueError:
+                continue
+            if symbol not in firsts or day < firsts[symbol]:
+                firsts[symbol] = day
+    return firsts
+
+
+def first_with_rows(yfinance, tickers, start, end, anchor=None):
+    """The first ticker to keep, with its rows, or (None, None).
+
+    With no `anchor`, the first ticker that returns any row. With one, the first whose rows
+    include a close on that day or within 7 days after it. The history is still the whole window.
+    """
     for ticker in tickers:
         history = yfinance.Ticker(ticker).history(
             start=start.isoformat(),
@@ -172,9 +250,38 @@ def first_with_rows(yfinance, tickers, start, end):
             auto_adjust=False,
             actions=True,
         )
-        if not history.empty:
-            return ticker, history
+        if history.empty:
+            continue
+        if anchor is not None and not covers(close_days(history), anchor):
+            continue
+        return ticker, history
     return None, None
+
+
+def close_days(history):
+    """The dates in `history` that carry a close."""
+    found = []
+    for stamp, row in history.iterrows():
+        if missing_close(row["Close"]):
+            continue
+        found.append(stamp.date() if isinstance(stamp, dt.datetime) else stamp)
+    return found
+
+
+def missing_close(close):
+    """True when a history row has no close. Yahoo uses NaN, including numpy's."""
+    if close is None:
+        return True
+    try:
+        return math.isnan(close)
+    except TypeError:
+        return False
+
+
+def covers(days, anchor):
+    """True when some close falls on `anchor` or within 7 days after it."""
+    last = anchor + CLOSE_WINDOW
+    return any(anchor <= day <= last for day in days)
 
 
 def write_csv(path, header, rows):
@@ -184,19 +291,28 @@ def write_csv(path, header, rows):
         writer.writerows(sorted(rows))
 
 
-def write_sources(args, used, close_count, distribution_count, splits):
+def write_sources(args, used, close_count, distribution_count, splits, anchors):
     import yfinance
 
     lines = []
     for symbol, ticker, tried in used:
         if ticker is None:
             names = " or ".join(f"`{name}`" for name in tried)
-            lines.append(f"- `{symbol}`: no rows from Yahoo Finance for {names}")
+            anchor = anchors.get(symbol)
+            if anchor is None:
+                lines.append(f"- `{symbol}`: no rows from Yahoo Finance for {names}")
+            else:
+                lines.append(
+                    f"- `{symbol}`: no close within 7 days of {anchor.isoformat()}"
+                    f" from Yahoo Finance for {names}"
+                )
         else:
             lines.append(f"- `{symbol}`: Yahoo Finance `{ticker}`")
     tickers = "\n".join(lines)
     if splits:
-        named = ", ".join(f"`{symbol}` {new}-for-{old} on {day}" for symbol, day, new, old in splits)
+        named = ", ".join(
+            f"`{symbol}` {new}-for-{old} on {day}" for symbol, day, new, old in splits
+        )
         split_text = f"`splits.csv` holds the splits inside the dates: {named}."
     else:
         split_text = "No split fell inside the dates."
