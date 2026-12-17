@@ -76,6 +76,22 @@ def test_any_money_movement_reads_by_its_sign_and_a_refund_is_a_fee(tmp_path: Pa
     assert kinds == [("deposit", 500), ("withdrawal", -500), ("fee", 100)]
 
 
+def test_report_cash_counts_buys_only_with_deposits(tmp_path: Path) -> None:
+    deposit = "2026-06-01,,,DEMO,,BonusPayment,CASHBACK,,,,,CAD,,,,20"
+    buy = "2026-06-01,,,DEMO,,Trade,BUY,,,Stock A,,CAD,2,5,0,-10"
+    sale = "2026-06-01,,,DEMO,,Trade,SELL,,,Stock A,,CAD,-1,6,0,6"
+    interest = "2026-06-01,,,DEMO,,Interest,-,,,,,CAD,,,,0.03"
+    assert "cash" not in read(tmp_path, buy, sale, interest)
+
+    (tmp_path / "run.json").write_text('{"asOf": "2026-06-01", "fund": "FUND"}', encoding="utf-8")
+    (tmp_path / "prices.csv").write_text(
+        "symbol,date,close\nFUND,2026-06-01,10\nStock A,2026-06-01,6\n", encoding="utf-8"
+    )
+    assert run_case(str(tmp_path))["cash"] == 6 * 100 + 3
+    assert read(tmp_path, deposit, buy, sale, interest)["cash"] == (20 - 10 + 6) * 100 + 3
+    assert set(read(tmp_path, sale)) == {"error"}
+
+
 def test_cash_alone_says_which_way_money_went_and_zero_cash_is_skipped(tmp_path: Path) -> None:
     report = read(
         tmp_path,

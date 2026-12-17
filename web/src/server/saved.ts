@@ -49,7 +49,9 @@ export async function withFallback(
 async function readSaved(): Promise<Saved | null> {
   try {
     const saved = JSON.parse(await readFile(SAVED_FILE, "utf8")) as Saved;
-    return typeof saved.fingerprint === "string" && "paths" in saved.report
+    // A report saved before the report had cash is a shape the page no longer reads.
+    return typeof saved.fingerprint === "string" &&
+      typeof saved.report.cash === "number"
       ? saved
       : null;
   } catch {
