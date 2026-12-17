@@ -30,11 +30,14 @@ export async function saveReport(
   await rename(partial, SAVED_FILE);
 }
 
-/** A Java failure, carrying the last saved report when there is one. */
+/** A Java failure, carrying the last saved report when Java could not start and there is one. */
 export async function withFallback(
   failure: Failure,
   folder: string,
 ): Promise<Failure> {
+  if (failure.unavailable !== true) {
+    return failure;
+  }
   const saved = await readSaved();
   if (saved === null) {
     return failure;
