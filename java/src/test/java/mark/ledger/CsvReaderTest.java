@@ -1,9 +1,12 @@
 package mark.ledger;
 
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -23,6 +26,28 @@ final class CsvReaderTest {
     CsvReader.Error error = error("refuse-column");
     assertEquals("column", error.code());
     assertEquals("symbol", error.fields().get("column"));
+  }
+
+  @Test
+  void refuseEncodingNamesTheFirstLineThatIsNotUtf8() {
+    CsvReader.Error error = error("refuse-encoding");
+    assertEquals("encoding", error.code());
+    assertEquals(3, error.fields().get("row"));
+  }
+
+  @Test
+  void linesEndAtALineFeedACarriageReturnOrBoth() throws Exception {
+    String deposit = "2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,,,,5";
+    String mixed = HEADER + "\r\n" + deposit + "\r" + deposit + "\n" + deposit;
+    List<Activity> activities =
+        assertInstanceOf(CsvReader.Success.class, CsvReader.read(bytes(mixed, UTF_8))).activities();
+    assertEquals(List.of(2, 3, 4), activities.stream().map(Activity::sourceRow).toList());
+
+    String cafe = HEADER + "\r\n" + deposit + "\r" + deposit.replace("EFT", "Caf\u00e9") + "\n";
+    CsvReader.Error error =
+        assertInstanceOf(CsvReader.Error.class, CsvReader.read(bytes(cafe, ISO_8859_1)));
+    assertEquals("encoding", error.code());
+    assertEquals(3, error.fields().get("row"));
   }
 
   @Test
@@ -320,6 +345,13 @@ final class CsvReaderTest {
 
   private static Path rows(String... rows) throws Exception {
     return file(HEADER, rows);
+  }
+
+  private static Path bytes(String text, Charset charset) throws Exception {
+    Path file = Files.createTempFile("activities", ".csv");
+    file.toFile().deleteOnExit();
+    Files.write(file, text.getBytes(charset));
+    return file;
   }
 
   private static Path file(String header, String... rows) throws Exception {

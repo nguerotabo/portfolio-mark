@@ -68,10 +68,20 @@ def _skipped(record: list[str]) -> bool:
     return all(not cell.strip() for cell in record)
 
 
+def _activity_lines(data: bytes) -> list[str]:
+    # Even a bad byte on the last line takes precedence over a missing column.
+    lines = []
+    for row, line in enumerate(data.splitlines(keepends=True), 1):
+        try:
+            lines.append(line.decode("utf-8-sig" if row == 1 else "utf-8"))
+        except UnicodeDecodeError as exc:
+            raise Refusal("encoding", {"row": row}, f"Line {row} is not UTF-8 text.") from exc
+    return lines
+
+
 def read_activities(path: str) -> list[RawRow]:
-    # utf-8-sig drops a byte-order mark before the header.
-    with open(path, newline="", encoding="utf-8-sig") as handle:
-        reader = csv.reader(handle)
+    with open(path, "rb") as handle:
+        reader = csv.reader(_activity_lines(handle.read()))
         header = next(reader, None)
         if header is None:
             raise _missing(DATE_COLUMNS[0])

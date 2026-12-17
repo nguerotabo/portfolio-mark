@@ -1,0 +1,4 @@
+effective_date,effective_time,settlement_date,account_id,account_type,activity_type,activity_sub_type,description,direction,symbol,name,currency,quantity,unit_price,commission,net_cash_amount
+2026-06-01,,,DEMO,,MoneyMovement,EFT,,,,,CAD,,,,100
+2026-06-01,,,DEMO,,Trade,BUY,,,Stock A,Café Corp,CAD,1,10,0,-10
+2026-06-02,,,DEMO,,Trade,SELL,,,Stock A,Café Corp,CAD,-1,10,0,10

@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "encoding",
+    "fields": { "row": 3 },
+    "message": "Line 3 is not UTF-8 text."
+  }
+}

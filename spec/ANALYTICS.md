@@ -12,6 +12,8 @@ A run reads the files in the case folder.
 
 Columns are read by name, in any order: the date, `effective_time`, `account_id`, `activity_type`, `activity_sub_type`, `symbol`, `currency`, `quantity`, `unit_price`, `commission`, and `net_cash_amount`. Every other column is ignored, so an export with more columns, such as `account_name`, reads the same. The date is `effective_date`. An older export that has `transaction_date` and no `effective_date` uses `transaction_date`. Without an `effective_time` column, no row has a time. Without a `commission` column, every commission is zero. Any other read column that is missing refuses and names it. A file with neither date column names `effective_date`.
 
+The file is UTF-8 text, as the export writes it. A line ends at a line feed, a carriage return, or a carriage return followed by a line feed. A line that is not UTF-8 refuses with `encoding` and names the line. That happens when a spreadsheet saves the file in another encoding, and the run does not guess which one.
+
 Header names are matched after trimming spaces, and a byte-order mark before the header is ignored. A blank line, a line whose cells are all empty, and a line whose first cell starts with `As of`, the export's closing timestamp line, are skipped. Skipped lines still count, so a row's source row is its line in the file.
 
 `prices.csv` is `symbol,date,close`, with raw closes: the price the symbol traded at that day, adjusted for nothing. An adjusted close already folds in distributions, and the fund paths add distributions separately. A split-adjusted close is on a later day's share basis, and your share counts are on the trade day's. So the file holds raw closes.
@@ -212,10 +214,11 @@ Self-holding check. $1,000 of the comparison fund, filled at the $50 close, is 2
 
 # Refusals
 
-A refusal stops the whole run and returns one error: a code, the fields its row names, and a message for people. There is no partial report. Each code is its fixture's name without `refuse-`, for example `missing-close`. When two rules fail, the run returns the first one in this order, and then stops. First, the account, before any row is read. Then each row is read on its own, in file order: its type and whether a cash-only type names a symbol, then its cells, then a dividend's symbol, then a trade's cash. Then the rows are walked in sort order: at each new date, the previous day's cash below zero; then, on each row, a withdrawal in a file with no deposits and a second currency; after the last row, that day's cash below zero. Then the as-of date. Then the split rows, in sort order of their first rows. Then the replay. So a row the reader does not know refuses with `type` even when its currency is blank.
+A refusal stops the whole run and returns one error: a code, the fields its row names, and a message for people. There is no partial report. Each code is its fixture's name without `refuse-`, for example `missing-close`. When two rules fail, the run returns the first one in this order, and then stops. First, the file's text: the first line that is not UTF-8, in file order. Then the header's columns. Then the account, before any row is read. Then each row is read on its own, in file order: its type and whether a cash-only type names a symbol, then its cells, then a dividend's symbol, then a trade's cash. Then the rows are walked in sort order: at each new date, the previous day's cash below zero; then, on each row, a withdrawal in a file with no deposits and a second currency; after the last row, that day's cash below zero. Then the as-of date. Then the split rows, in sort order of their first rows. Then the replay. So a row the reader does not know refuses with `type` even when its currency is blank.
 
 | Refusal | Code | The error names |
 | --- | --- | --- |
+| A line that is not UTF-8 | `encoding` | The row |
 | An unknown or missing column | `column` | The column |
 | A second currency | `currency` | The currency and the row |
 | A second account, without `account.json` | `account` | The row and every account id |
@@ -234,6 +237,7 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 
 | Code | Keys |
 | --- | --- |
+| `encoding` | `row` |
 | `column` | `column` |
 | `currency` | `currency`, `row` |
 | `account` | `row`, `accounts` |
