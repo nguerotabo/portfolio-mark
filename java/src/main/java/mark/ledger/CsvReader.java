@@ -24,7 +24,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
    * refuse-cash-below-zero, refuse-as-of, refuse-dividend-symbol, withdrawal, deposit-sub-types,
    * sale-quantity-sign, fractional-gap, fractional-shortfall, unknown-type-blank-cash,
    * export-formats, older-header, more-sub-types, refuse-cell, transfer-in-kind, reversals,
-   * account-choice, split, and refuse-unmatched-split.
+   * account-choice, split, refuse-unmatched-split, and refuse-encoding.
    */
   public static CsvReader read(Path activitiesCsv) {
     return read(activitiesCsv, null);
@@ -32,7 +32,14 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
 
   /** Reads only {@code account}'s rows, or every row when {@code account} is null. */
   public static CsvReader read(Path activitiesCsv, String account) {
-    List<String> lines = Csv.readLines(activitiesCsv);
+    Csv.Text text = Csv.readText(activitiesCsv);
+    if (text.badLine() > 0) {
+      return new Error(
+          "encoding",
+          Fields.of("row", text.badLine()),
+          "Line " + text.badLine() + " is not UTF-8 text.");
+    }
+    List<String> lines = text.lines();
     if (lines.isEmpty()) {
       return missingColumn("effective_date");
     }

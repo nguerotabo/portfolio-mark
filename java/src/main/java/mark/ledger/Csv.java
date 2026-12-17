@@ -2,6 +2,11 @@ package mark.ledger;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,6 +17,9 @@ import java.util.Map;
 /** Lines, cells, and columns, shared by the activities reader and the price files. */
 public final class Csv {
 
+  /** A file's lines, or, when {@code badLine} is above zero, the first line that is not UTF-8. */
+  public record Text(List<String> lines, int badLine) {}
+
   private Csv() {}
 
   public static List<String> readLines(Path file) {
@@ -20,6 +28,46 @@ public final class Csv {
     } catch (IOException ex) {
       throw new UncheckedIOException(ex);
     }
+  }
+
+  /**
+   * The file's lines, split where {@link Files#readAllLines} splits them: at a line feed, a
+   * carriage return, or both together. Each line is decoded on its own, and the first one that is
+   * not UTF-8 is named instead.
+   */
+  public static Text readText(Path file) {
+    byte[] bytes;
+    try {
+      bytes = Files.readAllBytes(file);
+    } catch (IOException ex) {
+      throw new UncheckedIOException(ex);
+    }
+    CharsetDecoder utf8 =
+        StandardCharsets.UTF_8
+            .newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT);
+    List<String> lines = new ArrayList<>();
+    int start = 0;
+    for (int i = 0; i <= bytes.length; i++) {
+      boolean end = i == bytes.length;
+      if (!end && bytes[i] != '\n' && bytes[i] != '\r') {
+        continue;
+      }
+      if (end && start == bytes.length) {
+        break;
+      }
+      try {
+        lines.add(utf8.decode(ByteBuffer.wrap(bytes, start, i - start)).toString());
+      } catch (CharacterCodingException ex) {
+        return new Text(List.of(), lines.size() + 1);
+      }
+      if (!end && bytes[i] == '\r' && i + 1 < bytes.length && bytes[i + 1] == '\n') {
+        i++;
+      }
+      start = i + 1;
+    }
+    return new Text(List.copyOf(lines), 0);
   }
 
   /** The cells of one line. A quoted cell may hold commas, and {@code ""} inside it is a quote. */

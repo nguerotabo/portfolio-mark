@@ -69,6 +69,11 @@ const HELP: Record<string, (fields: Fields) => Help> = {
     title: "A dividend has no stock",
     todo: UNCHANGED,
   }),
+  encoding: ({ row }) => ({
+    explain: `Line ${row} is not UTF-8 text, the encoding Wealthsimple's export uses. That usually means a spreadsheet saved the file in another encoding, so a letter such as é became a byte the comparison cannot read safely.`,
+    title: "The file is not in the export's text encoding",
+    todo: `${UNCHANGED} If you must edit it in a spreadsheet, save it as "CSV UTF-8".`,
+  }),
   "missing-close": ({ date, symbol }) => ({
     explain: `There is no close for ${symbol} within 7 days of ${date}, and the page never makes one up.`,
     title: "A price is missing",
