@@ -13,6 +13,7 @@ import java.util.Map;
 import mark.analytics.Splits;
 import mark.ledger.Activity;
 import mark.ledger.CsvReader;
+import mark.ledger.Fields;
 import mark.market.Market;
 
 /**
@@ -38,12 +39,13 @@ public sealed interface CaseRead
       implements CaseRead {}
 
   static CaseRead read(Path caseFolder) {
-    CsvReader activities =
-        CsvReader.read(caseFolder.resolve("activities.csv"), account(caseFolder));
-    if (activities instanceof CsvReader.Error error) {
-      return new Refused(error);
-    }
-    List<Activity> rows = ((CsvReader.Success) activities).activities();
+    return switch (CsvReader.read(caseFolder.resolve("activities.csv"), account(caseFolder))) {
+      case CsvReader.Error error -> new Refused(error);
+      case CsvReader.Success success -> read(caseFolder, success.activities());
+    };
+  }
+
+  private static CaseRead read(Path caseFolder, List<Activity> rows) {
     Market.Book market = Market.read(caseFolder);
     List<Warning> warnings = new ArrayList<>();
     for (Market.Warning warning : market.warnings()) {
@@ -66,7 +68,7 @@ public sealed interface CaseRead
         return new Refused(
             new CsvReader.Error(
                 "as-of",
-                Map.of("asOf", asOfDate.toString(), "lastActivity", last.toString()),
+                Fields.of("asOf", asOfDate.toString(), "lastActivity", last.toString()),
                 "As-of date " + asOfDate + " is before the last activity " + last + "."));
       }
       CsvReader.Error unmatched = Splits.unmatched(rows, market);
