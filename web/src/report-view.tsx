@@ -504,7 +504,7 @@ function More({
         </details>
       )}
       <details className="fold">
-        <summary>For reviewers: the report Java wrote</summary>
+        <summary>The raw report Java wrote</summary>
         <p className="small muted">
           Every amount on this page is a field of this report. The page places
           and words them, and never computes one.
