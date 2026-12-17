@@ -7,6 +7,7 @@
       "benchmark": 111000,
       "account": 111000
     },
+    "cash": 1000,
     "steps": {
       "whenMoneyArrived": 0,
       "cashAndSales": 0,
@@ -17,8 +18,8 @@
         {
             "symbol": "FUND",
             "impact": 0,
-            "dividends": 0,
-            "lots": [{ "account": 111000, "fund": 111000 }]
+            "dividends": 1000,
+            "lots": [{ "account": 110000, "fund": 111000 }]
           }
     ],
     "bestPick": null,
@@ -34,6 +35,17 @@
         "unitPrice": "50",
         "cash": -100000,
         "sourceRow": 2
+      },
+      {
+        "date": "2026-06-17",
+        "time": null,
+        "type": "dividend",
+        "symbol": "FUND",
+        "currency": "CAD",
+        "quantity": "10.0000",
+        "unitPrice": null,
+        "cash": 1000,
+        "sourceRow": 3
       }
     ],
     "warnings": []

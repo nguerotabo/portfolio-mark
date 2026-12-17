@@ -67,9 +67,9 @@ public final class Picks {
   public record Refused(CsvReader.Error error, int sourceRow) implements Result {}
 
   /**
-   * One purchase, exact until it is rounded once on the as-of date. Each side keeps the shares it
-   * held from each date, so a distribution can be paid on the shares held the day before its
-   * ex-date. Your side changes on the trade date. The fund side changes on the fund's fill date.
+   * One purchase, exact until it is rounded once on the as-of date. The fund side keeps the shares
+   * it held from each fill date, so a distribution can be paid on the shares held the day before
+   * its ex-date.
    */
   private static final class OpenLot {
     private final Rational close;
@@ -78,13 +78,11 @@ public final class Picks {
     private Rational proceeds = Rational.ZERO;
     private Rational fundShares;
     private Rational fundProceeds = Rational.ZERO;
-    private final List<Distributions.Held> held = new ArrayList<>();
     private final List<Distributions.Held> fundHeld = new ArrayList<>();
 
     private OpenLot(
         Rational shares,
         Rational close,
-        LocalDate bought,
         Rational fundShares,
         Rational fundClose,
         LocalDate fundFilled) {
@@ -92,28 +90,24 @@ public final class Picks {
       this.close = close;
       this.fundShares = fundShares;
       this.fundClose = fundClose;
-      held.add(new Distributions.Held(bought, shares));
       fundHeld.add(new Distributions.Held(fundFilled, fundShares));
     }
 
     /**
-     * Rounds the lot once. Every owed distribution is paid inside it on the fund side, and on your
-     * side too when the lot is the comparison fund itself.
+     * Rounds the lot once. Every owed distribution is paid inside it on the fund side. Your side is
+     * never paid one, even when the lot is the comparison fund itself: the dividend rows are what
+     * your account was paid, and paying it again would count that cash twice.
      */
-    private Lot toLot(List<Distributions.Owed> owed, boolean selfHolding) {
-      Rational paid = Rational.ZERO;
+    private Lot toLot(List<Distributions.Owed> owed) {
       Rational fundPaid = Rational.ZERO;
       for (Distributions.Owed distribution : owed) {
-        Rational amount = distribution.amount();
         fundPaid =
             fundPaid.add(
-                Distributions.heldBefore(fundHeld, distribution.exDate()).multiply(amount));
-        if (selfHolding) {
-          paid = paid.add(Distributions.heldBefore(held, distribution.exDate()).multiply(amount));
-        }
+                Distributions.heldBefore(fundHeld, distribution.exDate())
+                    .multiply(distribution.amount()));
       }
       return new Lot(
-          shares.multiply(close).add(proceeds).add(paid).toCents(),
+          shares.multiply(close).add(proceeds).toCents(),
           fundShares.multiply(fundClose).add(fundProceeds).add(fundPaid).toCents());
     }
   }
@@ -160,7 +154,6 @@ public final class Picks {
                   new OpenLot(
                       shares,
                       close(stockClose, market, asOfDate),
-                      buy.date(),
                       fundShares,
                       close(fundClose, market, asOfDate),
                       fundFilled));
@@ -203,9 +196,8 @@ public final class Picks {
       List<Lot> lots = new ArrayList<>();
       long accountSum = 0;
       long fundSum = 0;
-      boolean selfHolding = entry.getKey().equals(fund);
       for (OpenLot open : entry.getValue()) {
-        Lot lot = open.toLot(owed, selfHolding);
+        Lot lot = open.toLot(owed);
         lots.add(lot);
         accountSum += lot.account();
         fundSum += lot.fund();
@@ -286,7 +278,6 @@ public final class Picks {
       Rational fundSold = lot.fundShares.multiply(fraction);
       lot.fundProceeds = lot.fundProceeds.add(fundSold.multiply(fundClose));
       lot.fundShares = lot.fundShares.subtract(fundSold);
-      lot.held.add(new Distributions.Held(sell.date(), lot.shares));
       lot.fundHeld.add(new Distributions.Held(fundFilled, lot.fundShares));
     }
     return null;
