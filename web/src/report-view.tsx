@@ -564,7 +564,8 @@ function Sources({ prices }: { prices: Prices }) {
         {prices.currency
           ? `, all in ${prices.currency} like your activities`
           : ""}
-        , downloaded {prices.downloaded} for this report.
+        , downloaded {prices.downloaded}{" "}
+        {prices.committed ? "and committed in demo/" : "for this report"}.
       </p>
       {prices.splits && prices.splits.length > 0 ? (
         <p className="small muted">

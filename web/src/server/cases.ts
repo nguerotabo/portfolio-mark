@@ -16,8 +16,9 @@ const RUN_FILES = [
 ];
 const UPLOAD_FILE = "upload.json";
 
-/** Which file a case came from, and when. Java does not read it. */
+/** Which file a case came from, and when. `demo` marks the committed demo history. Java does not read it. */
 export type Upload = {
+  demo?: boolean;
   fileName: string;
   uploadedAt: string;
 };
@@ -26,10 +27,15 @@ export type Upload = {
 export async function newCase(
   activities: Uint8Array,
   fileName: string,
+  demo = false,
 ): Promise<{ caseId: string; folder: string }> {
   const folder = await mkdtemp(path.join(os.tmpdir(), PREFIX));
   await writeFile(path.join(folder, "activities.csv"), activities);
-  const upload: Upload = { fileName, uploadedAt: new Date().toISOString() };
+  const upload: Upload = {
+    ...(demo ? { demo } : {}),
+    fileName,
+    uploadedAt: new Date().toISOString(),
+  };
   await writeFile(
     path.join(folder, UPLOAD_FILE),
     `${JSON.stringify(upload)}\n`,

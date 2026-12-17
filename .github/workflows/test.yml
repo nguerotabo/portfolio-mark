@@ -61,4 +61,4 @@ jobs:
       - name: Compare fixtures
         env:
           MARK_JAVA: java -jar java/build/libs/mark.jar
-        run: python3 scripts/compare spec/fixtures
+        run: python3 scripts/compare spec/fixtures demo
