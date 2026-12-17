@@ -19,6 +19,7 @@ import mark.analytics.ContributionPaths;
 import mark.analytics.Picks;
 import mark.ledger.Activity;
 import mark.ledger.CsvReader;
+import mark.ledger.Fields;
 import mark.ledger.ReportRow;
 
 /**
@@ -73,25 +74,36 @@ public final class Cases {
   }
 
   private static String write(CaseRead read) throws JsonProcessingException {
+    ObjectNode root =
+        switch (read) {
+          case CaseRead.Refused refused -> refusal(refused.error());
+          case CaseRead.ActivitiesOnly only -> activitiesOnly(only);
+          case CaseRead.WithRun run ->
+              switch (Bridge.calculate(run.activities(), run.market(), run.fund(), run.asOf())) {
+                case Bridge.Refused refused -> refusal(refused.error());
+                case Bridge.Built built -> report(run, built);
+              };
+        };
+    return JSON.writeValueAsString(root);
+  }
+
+  private static ObjectNode refusal(CsvReader.Error error) {
     ObjectNode root = JSON.createObjectNode();
-    if (read instanceof CaseRead.Refused refused) {
-      root.set("error", errorNode(refused.error()));
-      return JSON.writeValueAsString(root);
-    }
-    if (read instanceof CaseRead.ActivitiesOnly only) {
-      root.set("activities", activitiesNode(only.activities()));
-      root.set("warnings", warningsNode(only.warnings()));
-      return JSON.writeValueAsString(root);
-    }
-    CaseRead.WithRun run = (CaseRead.WithRun) read;
-    Bridge.Result result = Bridge.calculate(run.activities(), run.market(), run.fund(), run.asOf());
-    if (result instanceof Bridge.Refused refused) {
-      root.set("error", errorNode(refused.error()));
-      return JSON.writeValueAsString(root);
-    }
-    Bridge.Built built = (Bridge.Built) result;
+    root.set("error", errorNode(error));
+    return root;
+  }
+
+  private static ObjectNode activitiesOnly(CaseRead.ActivitiesOnly only) {
+    ObjectNode root = JSON.createObjectNode();
+    root.set("activities", activitiesNode(only.activities()));
+    root.set("warnings", warningsNode(only.warnings()));
+    return root;
+  }
+
+  private static ObjectNode report(CaseRead.WithRun run, Bridge.Built built) {
     Bridge bridge = built.bridge();
     Picks.Replay replay = built.replay();
+    ObjectNode root = JSON.createObjectNode();
     root.put("asOf", run.asOf().toString());
     root.put("fund", run.fund());
     ObjectNode paths = root.putObject("paths");
@@ -109,7 +121,7 @@ public final class Cases {
     root.put("largestDrag", replay.largestDrag());
     root.set("activities", activitiesNode(run.activities()));
     root.set("warnings", warningsNode(withShortfalls(run.warnings(), built.shortfalls())));
-    return JSON.writeValueAsString(root);
+    return root;
   }
 
   /** The reader's warnings, then one {@code withdrawal-shortfall} per short path. */
@@ -123,7 +135,7 @@ public final class Cases {
       all.add(
           new CaseRead.Warning(
               "withdrawal-shortfall",
-              Map.of("date", date, "path", shortfall.path()),
+              Fields.of("date", date, "path", shortfall.path()),
               path + " held fewer fund shares than the withdrawal on " + date + " needed."));
     }
     return all;

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import mark.ledger.Activity;
 import mark.ledger.CsvReader;
+import mark.ledger.Fields;
 import mark.ledger.Split;
 import mark.market.Market;
 
@@ -82,7 +83,7 @@ public final class Splits {
       if (after.signum() == 0 || before.signum() == 0 || !matches(market, first, before, after)) {
         return new CsvReader.Error(
             "unmatched-split",
-            Map.of(
+            Fields.of(
                 "symbol",
                 first.symbol(),
                 "date",

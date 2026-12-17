@@ -1,7 +1,5 @@
 package mark.market;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,7 +10,9 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import mark.ledger.Csv;
 import mark.ledger.CsvReader;
+import mark.ledger.Fields;
 
 /**
  * Closes and distributions for one case folder. A fund trade uses that day's close or the next
@@ -44,7 +44,7 @@ public final class Market {
     public CsvReader.Error error() {
       return new CsvReader.Error(
           "missing-close",
-          fields("symbol", symbol, "date", date.toString()),
+          Fields.of("symbol", symbol, "date", date.toString()),
           "No close for " + symbol + " within 7 days of " + date + ".");
     }
   }
@@ -135,7 +135,7 @@ public final class Market {
   }
 
   private static List<Split> readSplits(Path file) {
-    List<String> lines = readLines(file);
+    List<String> lines = Csv.readLines(file);
     Map<String, Integer> columns =
         header(file, lines, List.of("symbol", "date", "new_shares", "old_shares"));
     List<Split> rows = new ArrayList<>();
@@ -143,16 +143,16 @@ public final class Market {
       if (lines.get(i).isBlank()) {
         continue;
       }
-      List<String> cells = split(lines.get(i));
-      long newShares = Long.parseLong(cell(columns, cells, "new_shares"));
-      long oldShares = Long.parseLong(cell(columns, cells, "old_shares"));
+      List<String> cells = Csv.split(lines.get(i));
+      long newShares = Long.parseLong(Csv.cell(columns, cells, "new_shares"));
+      long oldShares = Long.parseLong(Csv.cell(columns, cells, "old_shares"));
       if (newShares <= 0 || oldShares <= 0) {
         throw new IllegalArgumentException("Split share counts must be above zero in " + file);
       }
       rows.add(
           new Split(
-              cell(columns, cells, "symbol"),
-              LocalDate.parse(cell(columns, cells, "date")),
+              Csv.cell(columns, cells, "symbol"),
+              LocalDate.parse(Csv.cell(columns, cells, "date")),
               newShares,
               oldShares));
     }
@@ -160,7 +160,7 @@ public final class Market {
   }
 
   private static List<Priced> readPrices(Path file) {
-    List<String> lines = readLines(file);
+    List<String> lines = Csv.readLines(file);
     Map<String, Integer> columns = header(file, lines, List.of("symbol", "date", "close"));
     List<Priced> rows = new ArrayList<>();
     int order = 0;
@@ -168,13 +168,13 @@ public final class Market {
       if (lines.get(i).isBlank()) {
         continue;
       }
-      List<String> cells = split(lines.get(i));
-      String close = cell(columns, cells, "close");
+      List<String> cells = Csv.split(lines.get(i));
+      String close = Csv.cell(columns, cells, "close");
       new BigDecimal(close);
       rows.add(
           new Priced(
-              cell(columns, cells, "symbol"),
-              LocalDate.parse(cell(columns, cells, "date")),
+              Csv.cell(columns, cells, "symbol"),
+              LocalDate.parse(Csv.cell(columns, cells, "date")),
               close,
               order++));
     }
@@ -182,7 +182,7 @@ public final class Market {
   }
 
   private static List<Distribution> readDistributions(Path file) {
-    List<String> lines = readLines(file);
+    List<String> lines = Csv.readLines(file);
     Map<String, Integer> columns =
         header(file, lines, List.of("symbol", "ex_date", "amount_per_share"));
     List<Distribution> rows = new ArrayList<>();
@@ -190,13 +190,13 @@ public final class Market {
       if (lines.get(i).isBlank()) {
         continue;
       }
-      List<String> cells = split(lines.get(i));
-      String amount = cell(columns, cells, "amount_per_share");
+      List<String> cells = Csv.split(lines.get(i));
+      String amount = Csv.cell(columns, cells, "amount_per_share");
       new BigDecimal(amount);
       rows.add(
           new Distribution(
-              cell(columns, cells, "symbol"),
-              LocalDate.parse(cell(columns, cells, "ex_date")),
+              Csv.cell(columns, cells, "symbol"),
+              LocalDate.parse(Csv.cell(columns, cells, "ex_date")),
               amount));
     }
     return rows;
@@ -236,7 +236,7 @@ public final class Market {
           warnings.add(
               new Warning(
                   "price-jump",
-                  fields(
+                  Fields.of(
                       "symbol",
                       current.symbol(),
                       "date",
@@ -260,65 +260,12 @@ public final class Market {
     if (lines.isEmpty()) {
       throw new IllegalArgumentException("Missing header in " + file.getFileName());
     }
-    Map<String, Integer> columns = new LinkedHashMap<>();
-    List<String> names = split(lines.get(0));
-    for (int i = 0; i < names.size(); i++) {
-      columns.putIfAbsent(names.get(i).trim(), i);
-    }
+    Map<String, Integer> columns = Csv.columns(Csv.split(lines.get(0)));
     for (String name : required) {
       if (!columns.containsKey(name)) {
         throw new IllegalArgumentException("Missing column " + name + " in " + file.getFileName());
       }
     }
     return columns;
-  }
-
-  private static String cell(Map<String, Integer> columns, List<String> cells, String name) {
-    int index = columns.get(name);
-    if (index >= cells.size()) {
-      return "";
-    }
-    return cells.get(index).trim();
-  }
-
-  private static Map<String, Object> fields(String key, Object value, String key2, Object value2) {
-    return Map.of(key, value, key2, value2);
-  }
-
-  private static Map<String, Object> fields(
-      String key, Object value, String key2, Object value2, String key3, Object value3) {
-    return Map.of(key, value, key2, value2, key3, value3);
-  }
-
-  private static List<String> readLines(Path file) {
-    try {
-      return Files.readAllLines(file);
-    } catch (IOException ex) {
-      throw new UncheckedIOException(ex);
-    }
-  }
-
-  private static List<String> split(String line) {
-    List<String> cells = new ArrayList<>();
-    StringBuilder current = new StringBuilder();
-    boolean quoted = false;
-    for (int i = 0; i < line.length(); i++) {
-      char c = line.charAt(i);
-      if (c == '"') {
-        if (quoted && i + 1 < line.length() && line.charAt(i + 1) == '"') {
-          current.append('"');
-          i++;
-        } else {
-          quoted = !quoted;
-        }
-      } else if (c == ',' && !quoted) {
-        cells.add(current.toString());
-        current.setLength(0);
-      } else {
-        current.append(c);
-      }
-    }
-    cells.add(current.toString());
-    return cells;
   }
 }

@@ -137,20 +137,16 @@ public final class ContributionPaths {
    */
   public static Result calculate(
       List<Activity> activities, Market.Book market, String fund, LocalDate asOfDate) {
-    long interestAndTax = 0;
+    long interestTaxAndFees = 0;
     for (Activity activity : activities) {
-      if (activity instanceof Interest interest) {
-        interestAndTax += interest.cash();
-      } else if (activity instanceof Tax tax) {
-        interestAndTax += tax.cash();
-      } else if (activity instanceof Fee fee) {
-        interestAndTax += fee.cash();
+      if (activity instanceof Interest || activity instanceof Tax || activity instanceof Fee) {
+        interestTaxAndFees += activity.cash();
       }
     }
 
     List<Contribution> contributions = contributions(activities);
     if (contributions.isEmpty()) {
-      return new Values(interestAndTax, interestAndTax, List.of());
+      return new Values(interestTaxAndFees, interestTaxAndFees, List.of());
     }
 
     Contribution first = contributions.get(0);
@@ -206,7 +202,7 @@ public final class ContributionPaths {
 
     Rational asOfClose = close(valuation, market, asOfDate);
     List<Distributions.Owed> owed = Distributions.owed(market, fund, asOfDate);
-    long cash = interestAndTax - withdrawn;
+    long cash = interestTaxAndFees - withdrawn;
     return new Values(
         allOnDayOne.toCents(asOfClose, owed) + cash,
         fundOnYourDates.toCents(asOfClose, owed) + cash,

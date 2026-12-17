@@ -42,27 +42,25 @@ public record Bridge(long allOnDayOne, long fundOnYourDates, long benchmark, lon
   /** When both replays refuse, the refusal on the earlier row wins. */
   public static Result calculate(
       List<Activity> activities, Market.Book market, String fund, LocalDate asOfDate) {
-    Picks.Result picks = Picks.calculatePicks(activities, market, fund, asOfDate);
-    ContributionPaths.Result paths =
-        ContributionPaths.calculate(activities, market, fund, asOfDate);
-
-    if (picks instanceof Picks.Refused refusedPicks) {
-      if (paths instanceof ContributionPaths.Refused refusedPaths
-          && refusedPaths.sourceRow() < refusedPicks.sourceRow()) {
-        return new Refused(refusedPaths.error());
-      }
-      return new Refused(refusedPicks.error());
-    }
-    if (paths instanceof ContributionPaths.Refused refusedPaths) {
-      return new Refused(refusedPaths.error());
-    }
-
-    Picks.Replay replay = (Picks.Replay) picks;
-    ContributionPaths.Values values = (ContributionPaths.Values) paths;
-    return new Built(
-        new Bridge(
-            values.allOnDayOne(), values.fundOnYourDates(), replay.benchmark(), replay.account()),
-        replay,
-        values.shortfalls());
+    record Both(Picks.Result picks, ContributionPaths.Result paths) {}
+    Both both =
+        new Both(
+            Picks.calculatePicks(activities, market, fund, asOfDate),
+            ContributionPaths.calculate(activities, market, fund, asOfDate));
+    return switch (both) {
+      case Both(Picks.Replay replay, ContributionPaths.Values values) ->
+          new Built(
+              new Bridge(
+                  values.allOnDayOne(),
+                  values.fundOnYourDates(),
+                  replay.benchmark(),
+                  replay.account()),
+              replay,
+              values.shortfalls());
+      case Both(Picks.Refused picks, ContributionPaths.Values values) -> new Refused(picks.error());
+      case Both(Picks.Replay replay, ContributionPaths.Refused paths) -> new Refused(paths.error());
+      case Both(Picks.Refused picks, ContributionPaths.Refused paths) ->
+          new Refused(paths.sourceRow() < picks.sourceRow() ? paths.error() : picks.error());
+    };
   }
 }
