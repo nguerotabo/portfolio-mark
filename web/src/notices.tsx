@@ -77,7 +77,7 @@ const HELP: Record<string, (fields: Fields) => Help> = {
   "missing-close": ({ date, symbol }) => ({
     explain: `There is no close for ${symbol} within 7 days of ${date}, and the page never makes one up.`,
     title: "A price is missing",
-    todo: "If it is the comparison fund, check the symbol you typed. A stock that was renamed or delisted cannot be priced.",
+    todo: "If it is the comparison fund, check the symbol you typed. A stock that was renamed or delisted, or that trades only in a currency other than your account's, cannot be priced.",
   }),
   oversell: ({ date, symbol }) => ({
     explain: `On ${date}, the file sells more ${symbol} than it holds. Usually the file starts after those shares were bought.`,

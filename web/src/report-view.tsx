@@ -560,8 +560,11 @@ function Sources({ prices }: { prices: Prices }) {
     <>
       <p className="small muted">
         {count(prices.closes, "raw close")} and{" "}
-        {count(prices.distributions, "cash distribution")} from {prices.source},
-        downloaded {prices.downloaded} for this report.
+        {count(prices.distributions, "cash distribution")} from {prices.source}
+        {prices.currency
+          ? `, all in ${prices.currency} like your activities`
+          : ""}
+        , downloaded {prices.downloaded} for this report.
       </p>
       {prices.splits && prices.splits.length > 0 ? (
         <p className="small muted">
@@ -589,7 +592,7 @@ function Sources({ prices }: { prices: Prices }) {
             {prices.tickers.map(({ symbol, ticker }) => (
               <tr key={symbol}>
                 <td>{symbol}</td>
-                <td>{ticker ?? "No rows, so no closes"}</td>
+                <td>{ticker ?? "No usable listing, so no closes"}</td>
               </tr>
             ))}
           </tbody>

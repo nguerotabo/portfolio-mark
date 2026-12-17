@@ -19,10 +19,12 @@ symbol that contains a dot is the Yahoo ticker. Otherwise it tries SYMBOL.TO, th
 keeps the first that has a close on the date that symbol has to be priced on, or within 7 days
 after it. A symbol in activities.csv is priced from its own first activity, and only the account
 in account.json when that file is present. The comparison fund, named in run.json, is priced from
---start, including when the file also holds that fund. A listing with only later rows is skipped.
-A symbol none of the tickers can price gets no closes and is named in SOURCES.md, so Java refuses
-with a missing close if it needs one. The last line on stdout is a JSON summary, and it names the
-splits inside the dates.
+--start, including when the file also holds that fund. A listing with only later rows is skipped,
+and so is a listing Yahoo Finance prices in a currency other than the activities file's. A symbol
+none of the tickers can price gets no closes and is named in SOURCES.md, so Java refuses with a
+missing close if it needs one. A comparison fund whose every listing trades in another currency
+stops the download instead, naming those listings. The last line on stdout is a JSON summary, and
+it names the currency and the splits inside the dates.
 
 Writes prices.csv (symbol,date,close), distributions.csv (symbol,ex_date,amount_per_share) when
 any symbol paid one, splits.csv (symbol,date,new_shares,old_shares) when any symbol split inside
@@ -110,17 +112,24 @@ def main():
     args, pairs = parse_args()
     import yfinance
 
-    anchors = {}
+    anchors, currency, fund = {}, None, None
     if args.upload:
         anchors = upload_anchors(args.out, args.start, [symbol for symbol, _ in pairs])
+        account = json_text(args.out / "account.json", "account")
+        currency = account_currency(args.out / "activities.csv", account)
+        fund = json_text(args.out / "run.json", "fund")
     closes, distributions, splits, used = [], [], [], []
     for symbol, tickers in pairs:
-        ticker, history = first_with_rows(
-            yfinance, tickers, args.start, args.end, anchors.get(symbol)
+        ticker, history, currencies = first_with_rows(
+            yfinance, tickers, args.start, args.end, anchors.get(symbol), currency
         )
         if ticker is None and not args.upload:
             sys.exit(f"No rows for {tickers[0]} from {args.start} to {args.end}.")
-        used.append((symbol, ticker, tickers))
+        if ticker is None and symbol == fund:
+            problem = other_currency(symbol, currency, currencies)
+            if problem is not None:
+                sys.exit(problem)
+        used.append((symbol, ticker, tickers, currencies))
         if ticker is None:
             continue
         ratios = split_history(yfinance, ticker)
@@ -138,7 +147,7 @@ def main():
             if args.start <= day <= args.end:
                 splits.append((symbol, day.isoformat(), ratio.numerator, ratio.denominator))
 
-    if all(ticker is None for _, ticker, _ in used):
+    if all(ticker is None for _, ticker, _, _ in used):
         sys.exit("No rows from Yahoo Finance for any symbol. Check the network and the symbols.")
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -153,10 +162,11 @@ def main():
         write_csv(split_file, ["symbol", "date", "new_shares", "old_shares"], splits)
     elif split_file.exists():
         split_file.unlink()
-    write_sources(args, used, len(closes), len(distributions), sorted(splits), anchors)
+    write_sources(args, used, len(closes), len(distributions), sorted(splits), anchors, currency)
     if args.upload:
         summary = {
             "closes": len(closes),
+            "currency": currency,
             "distributions": len(distributions),
             "downloaded": dt.date.today().isoformat(),
             "source": "Yahoo Finance",
@@ -164,7 +174,7 @@ def main():
                 {"date": day, "newShares": new, "oldShares": old, "symbol": symbol}
                 for symbol, day, new, old in sorted(splits)
             ],
-            "tickers": [{"symbol": symbol, "ticker": ticker} for symbol, ticker, _ in used],
+            "tickers": [{"symbol": symbol, "ticker": ticker} for symbol, ticker, _, _ in used],
         }
         print(json.dumps(summary))
     else:
@@ -237,14 +247,37 @@ def first_activity_dates(path, account):
     return firsts
 
 
-def first_with_rows(yfinance, tickers, start, end, anchor=None):
-    """The first ticker to keep, with its rows, or (None, None).
+def account_currency(path, account):
+    """The activities file's currency, for one account when `account` is set, or None.
+
+    Java has already refused a second currency, except on a split row, whose currency is not read.
+    """
+    if not path.exists():
+        return None
+    with path.open(newline="", encoding="utf-8-sig") as file:
+        for row in csv.DictReader(file):
+            if account is not None and row.get("account_id") != account:
+                continue
+            if (row.get("activity_type") or "").strip() == "CorporateAction":
+                continue
+            currency = (row.get("currency") or "").strip()
+            if currency:
+                return currency
+    return None
+
+
+def first_with_rows(yfinance, tickers, start, end, anchor=None, currency=None):
+    """The first ticker to keep, with its rows, or None for both, and each listing's currency.
 
     With no `anchor`, the first ticker that returns any row. With one, the first whose rows
-    include a close on that day or within 7 days after it. The history is still the whole window.
+    include a close on that day or within 7 days after it. With a `currency`, only a listing
+    Yahoo Finance prices in that currency. The history is still the whole window. The currencies
+    map every ticker that returned rows to its currency, None when Yahoo Finance names none.
     """
+    currencies = {}
     for ticker in tickers:
-        history = yfinance.Ticker(ticker).history(
+        listing = yfinance.Ticker(ticker)
+        history = listing.history(
             start=start.isoformat(),
             end=(end + dt.timedelta(days=1)).isoformat(),
             auto_adjust=False,
@@ -252,10 +285,27 @@ def first_with_rows(yfinance, tickers, start, end, anchor=None):
         )
         if history.empty:
             continue
+        currencies[ticker] = listing.history_metadata.get("currency")
+        if currency is not None and currencies[ticker] != currency:
+            continue
         if anchor is not None and not covers(close_days(history), anchor):
             continue
-        return ticker, history
-    return None, None
+        return ticker, history, currencies
+    return None, None, currencies
+
+
+def other_currency(symbol, currency, currencies):
+    """Why the fund stops the download, or None: every listing trades in another currency."""
+    if currency is None or not currencies or currency in currencies.values():
+        return None
+    listed = ", ".join(
+        f"{ticker} in {found or 'an unnamed currency'}" for ticker, found in currencies.items()
+    )
+    return (
+        f"{symbol} does not trade in {currency}, the currency of your activities. Yahoo Finance"
+        f" has {listed}. Pick a fund that trades in {currency}, so its closes and your cash are"
+        " the same money."
+    )
 
 
 def close_days(history):
@@ -291,23 +341,33 @@ def write_csv(path, header, rows):
         writer.writerows(sorted(rows))
 
 
-def write_sources(args, used, close_count, distribution_count, splits, anchors):
+def write_sources(args, used, close_count, distribution_count, splits, anchors, currency):
     import yfinance
 
     lines = []
-    for symbol, ticker, tried in used:
+    for symbol, ticker, tried, currencies in used:
         if ticker is None:
             names = " or ".join(f"`{name}`" for name in tried)
+            if currency is not None:
+                names += f" in {currency}"
+            others = [
+                f"`{name}` is in {found or 'an unnamed currency'}"
+                for name, found in currencies.items()
+                if found != currency
+            ]
+            elsewhere = f" ({', '.join(others)})" if currency is not None and others else ""
             anchor = anchors.get(symbol)
             if anchor is None:
-                lines.append(f"- `{symbol}`: no rows from Yahoo Finance for {names}")
+                lines.append(f"- `{symbol}`: no rows from Yahoo Finance for {names}{elsewhere}")
             else:
                 lines.append(
                     f"- `{symbol}`: no close within 7 days of {anchor.isoformat()}"
-                    f" from Yahoo Finance for {names}"
+                    f" from Yahoo Finance for {names}{elsewhere}"
                 )
         else:
-            lines.append(f"- `{symbol}`: Yahoo Finance `{ticker}`")
+            found = currencies.get(ticker)
+            priced = f", in {found}" if found else ""
+            lines.append(f"- `{symbol}`: Yahoo Finance `{ticker}`{priced}")
     tickers = "\n".join(lines)
     if splits:
         named = ", ".join(

@@ -40,8 +40,8 @@ jobs:
       - name: Python format and lint
         working-directory: python
         run: |
-          ruff check . ../scripts
-          ruff format --check . ../scripts
+          ruff check . ../scripts/compare ../scripts/fetch-prices
+          ruff format --check . ../scripts/compare ../scripts/fetch-prices
 
       - name: Python tests and 200 generated ledgers
         working-directory: python
