@@ -167,7 +167,7 @@ A symbol's dividends from the CSV are cash on its real path and one trace line u
 
 Every fund path is paid the fund's distributions, and neither side reinvests. For each ex-date on or before the as-of date, a fund lot gets its shares held at the end of the day before the ex-date, times the amount, as cash, inside that lot's single rounding.
 
-A fund lot holds its shares from its fill date, the date of the close it was bought at, so it is paid only for an ex-date after that date. A fund sale takes effect on its own fill date the same way. A deposit on Sunday 14 June 2026 fills at the Monday 15 June close: it is not paid a distribution with a Monday ex-date, and it is paid one with a Tuesday ex-date. Monday's close already has that payment taken out, so paying it on top would count the same cash twice. When a fund trade uses the valuation close because the next close falls after the as-of date, the lot is paid no distribution, so that money neither gains nor loses. Your account is not a fund path. When the shares it holds are the comparison fund, those shares are paid that same distribution, which is why a self-holding impact is zero.
+A fund lot holds its shares from its fill date, the date of the close it was bought at, so it is paid only for an ex-date after that date. A fund sale takes effect on its own fill date the same way. A deposit on Sunday 14 June 2026 fills at the Monday 15 June close: it is not paid a distribution with a Monday ex-date, and it is paid one with a Tuesday ex-date. Monday's close already has that payment taken out, so paying it on top would count the same cash twice. When a fund trade uses the valuation close because the next close falls after the as-of date, the lot is paid no distribution, so that money neither gains nor loses. Your account is not a fund path, and `distributions.csv` never pays it. When it holds the comparison fund, that fund's dividend rows in the CSV are what it was paid, as for any symbol. The broker's cash is the truth, and paying those shares from `distributions.csv` as well would count the same cash twice.
 
 Interest, tax, and fees land on every path, whether or not the row names a symbol, so they never move a step. A fee is charged to the account, and any of the paths would have paid it. That cash stays out of every pick. A pick is the symbol's lots plus its dividends.
 
@@ -175,7 +175,7 @@ Deposited cash that is never spent stays cash on your account and the benchmark.
 
 When sale proceeds pay for a later purchase or a withdrawal, the benchmark's cash can go below zero. That is allowed. The benchmark is a measurement, not a portfolio you could have held.
 
-Holding the comparison fund itself has an impact of zero, apart from the gap between the fill and that day's close and the cent rounding of the trade's cash. The fill is the trade's `unit_price`. The gap is that price minus the fund's close on the trade date.
+Holding the comparison fund itself has an impact of zero, apart from the gap between the fill and that day's close, the cent rounding of the trade's cash, and any difference between the dividend rows the broker recorded and the distributions its fund lot was paid. The fill is the trade's `unit_price`. The gap is that price minus the fund's close on the trade date. A distribution whose ex-date is on or before the as-of date, but whose dividend row is not in the file yet, is paid on the fund path and not on your account, so until the row arrives the impact is minus that distribution.
 
 `bestPick` is the most positive impact. `largestDrag` is the most negative. The report says none when no impact has that sign. None is `null`. Ties go to the symbol that sorts first in plain ASCII order.
 
@@ -210,7 +210,7 @@ The second $2,000 went in on 1 March, after the fund had risen from $100 to $125
 
 Small sale, fund path only. $4,000 when the fund is $20 buys 200 shares. Selling 100 when the fund is $40 sets aside $4,000. The other 100, at $40 on the as-of date, are worth $4,000. The path ends at $8,000. The pick is the real ending wealth minus $8,000.
 
-Self-holding check. $1,000 of the comparison fund, filled at the $50 close, is 20 shares. The fund pays $0.50 a share and then closes at $55. The ex-date is after the buy and on or before the as-of date, so the 20 shares were held at the end of the day before the ex-date. Your path is 20 × $55 plus the $10 distribution, which is $1,110. The fund path is the same $1,110. The impact is zero.
+Self-holding check. $1,000 of the comparison fund, filled at the $50 close, is 20 shares. The fund pays $0.50 a share and then closes at $55. The ex-date is after the buy and on or before the as-of date, so the 20 shares were held at the end of the day before the ex-date, and the fund lot is paid $10. The broker records the same $10 as a dividend row after the ex-date and on or before the as-of date. Your path is 20 × $55 plus that $10 dividend, which is $1,110. The fund path is 20 × $55 plus the $10 distribution, the same $1,110. The impact is zero.
 
 # Refusals
 

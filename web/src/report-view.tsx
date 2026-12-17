@@ -448,7 +448,8 @@ function Trace({
         Your stock minus the same dollars in {fund} on every lot, plus the
         dividends, is the impact. A lot is worth its shares still held, at the
         as-of close, plus its part of the cash from any later sale. The {fund}{" "}
-        column sold the same share of its fund on the same days.
+        column sold the same share of its fund on the same days, and also holds
+        the distributions {fund} paid those shares.
       </p>
     </details>
   );

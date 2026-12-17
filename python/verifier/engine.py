@@ -41,8 +41,8 @@ def cents(value: Fraction) -> int:
 class Lot:
     """Shares bought on one date, and what has happened to them since.
 
-    `start` is the first date the shares count for a distribution: the fill date on a fund lot, the
-    trade date on one of your own lots. `sales` holds each sale's date and the fraction it sold.
+    Only fund lots use `start` and `sales` for distributions. On those lots, `start` is the
+    purchase's fill date and `sales` holds each sale's fill date and the fraction it sold.
     """
 
     shares0: Fraction
@@ -227,7 +227,6 @@ class Replay:
             if shares:
                 lot.proceeds += proceeds * sold / shares
             lot.shares -= sold
-            lot.sales.append((act.day, fraction))
         for lot in self.bench_lots.get(act.symbol, []):
             sold = lot.shares * fraction
             lot.proceeds += sold * close
@@ -249,9 +248,6 @@ class Replay:
         value = lot.proceeds
         if lot.shares:
             value += lot.shares * self.valuation(symbol)
-        if symbol == self.fund:
-            # Your account is not a fund path, but the shares it holds of the fund are paid.
-            value += self._distribution_cash(lot)
         return value
 
     def report(self, cash: int) -> dict[str, Any]:
