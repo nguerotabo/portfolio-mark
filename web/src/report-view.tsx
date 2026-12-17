@@ -36,9 +36,9 @@ export function ReportView({ closes, prices, report }: ReportViewProps) {
   return (
     <>
       <Answer closes={closes} report={report} />
-      <Warnings warnings={report.warnings} />
       <Bridge report={report} />
       <Picks report={report} />
+      <Warnings warnings={report.warnings} />
       <More prices={prices} report={report} />
     </>
   );
@@ -53,8 +53,8 @@ export function ReadSummary({ report }: { report: ReadReport }) {
     <>
       <p className="lead">
         {first === undefined || last === undefined
-          ? "Java read the file. It has no activities."
-          : `Java read ${count(activities.length, "activity", "activities")}, from ${first.date} to ${last.date}.`}
+          ? "The file has no activities."
+          : `Read ${count(activities.length, "activity", "activities")}, from ${first.date} to ${last.date}.`}
       </p>
       <details className="fold">
         <summary>See every activity</summary>
@@ -207,8 +207,8 @@ function Bridge({ report }: { report: FullReport }) {
     {
       from: 0,
       kind: "path",
-      label: "Benchmark",
-      meaning: `Your own trades, made in ${fund}: each purchase buys ${fund} that day, and each sale sells the same share of it.`,
+      label: `Your trades, in ${fund}`,
+      meaning: `The benchmark: your own trades, made in ${fund} instead. Each purchase buys ${fund} that day, and each sale sells the same share of it.`,
       to: paths.benchmark,
       value: paths.benchmark,
     },
@@ -416,7 +416,14 @@ function Trace({
           <tbody>
             {pick.lots.map((lot, index) => (
               <tr key={index}>
-                <td>{lotName(buys, pick.lots.length, index)}</td>
+                <td>
+                  {lotName(buys, pick.lots.length, index)}
+                  {soldLater(activities, buys, pick.lots.length, index) && (
+                    <span className="small muted lot-note">
+                      Includes cash from a later sale
+                    </span>
+                  )}
+                </td>
                 <td className="money">{formatCents(lot.account)}</td>
                 <td className="money">{formatCents(lot.fund)}</td>
               </tr>
@@ -439,8 +446,9 @@ function Trace({
       </div>
       <p className="small muted">
         Your stock minus the same dollars in {fund} on every lot, plus the
-        dividends, is the impact. Each lot is valued on the as-of date, with
-        whatever its sales set aside.
+        dividends, is the impact. A lot is worth its shares still held, at the
+        as-of close, plus its part of the cash from any later sale. The {fund}{" "}
+        column sold the same share of its fund on the same days.
       </p>
     </details>
   );
@@ -453,6 +461,24 @@ function lotName(buys: Activity[], lotCount: number, index: number): string {
     return `Lot ${index + 1}`;
   }
   return `Bought ${buy.date}: ${buy.quantity} at ${buy.unitPrice}`;
+}
+
+/** A sale sells part of every lot of its stock bought before it, so that lot's value holds some of the sale's cash. */
+function soldLater(
+  activities: Activity[],
+  buys: Activity[],
+  lotCount: number,
+  index: number,
+): boolean {
+  const buy = buys[index];
+  if (buys.length !== lotCount || buy === undefined) {
+    return false;
+  }
+  const bought = activities.indexOf(buy);
+  return activities.some(
+    (row, at) =>
+      at > bought && row.type === "sale" && row.symbol === buy.symbol,
+  );
 }
 
 function More({
@@ -479,7 +505,8 @@ function More({
       <details className="fold">
         <summary>For reviewers: the report Java wrote</summary>
         <p className="small muted">
-          Every amount on this page is a field of this report.
+          Every amount on this page is a field of this report. The page places
+          and words them, and never computes one.
         </p>
         <pre>{JSON.stringify(report, null, 2)}</pre>
       </details>
@@ -491,8 +518,8 @@ function Transactions({ activities }: { activities: Activity[] }) {
   return (
     <>
       <p className="small muted">
-        Every activity Java read, in the order it replays them. Line is the line
-        in your CSV.
+        Every activity read from your file, in the order the comparison replays
+        them. Line is the line in your CSV.
       </p>
       <div className="scroll">
         <table className="activities">

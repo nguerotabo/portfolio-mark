@@ -85,9 +85,8 @@ const HELP: Record<string, (fields: Fields) => Help> = {
     todo: FROM_THE_START,
   }),
   "price-jump": ({ date, previousDate, symbol }) => ({
-    explain: `${symbol} closed on ${date} more than 20% away from its close on ${previousDate}. The comparison still ran.`,
+    explain: `${symbol} closed on ${date} more than 20% away from its close on ${previousDate}. That is usually earnings or other news. The comparison used those closes as they are, and still ran.`,
     title: "A price jumped",
-    todo: "Check that the move is real.",
   }),
   type: ({ row, subType, type }) => ({
     explain: `Line ${row} is a ${type === "" ? "(blank)" : type} row with the sub-type ${subType === "" ? "(blank)" : subType}. ${WHY_TYPE[String(type)] ?? "This version does not know that kind of row."}`,
