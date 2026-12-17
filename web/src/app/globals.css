@@ -166,13 +166,6 @@ pre {
   max-width: 44rem;
 }
 
-.footer {
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 0.8rem;
-  padding: 1.5rem 0 2.5rem;
-}
-
 /* Text */
 
 .muted {
@@ -659,6 +652,10 @@ input:focus {
 
 .trace > :not(summary) {
   margin-bottom: 0.9rem;
+}
+
+.lot-note {
+  display: block;
 }
 
 .symbol {
