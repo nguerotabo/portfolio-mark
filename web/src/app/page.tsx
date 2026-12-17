@@ -14,6 +14,8 @@ import {
 
 const UPLOAD_CLOSES =
   "The closes were downloaded for this run, and every value is for the as-of date you chose, so it will not match the Wealthsimple app.";
+const DEMO_CLOSES =
+  "The closes are the demo's committed prices, and every value is for the as-of date you chose.";
 const FIXTURE_CLOSES = "The closes are the fixture's committed prices.";
 
 type Stage = "compare" | "fixture" | "upload";
@@ -60,18 +62,19 @@ export default function Page() {
     if (file === undefined || busy !== null) {
       return;
     }
+    const form = new FormData();
+    form.append("file", file);
+    await open(`Reading ${file.name}…`, "/api/upload", form);
+  }
+
+  async function open(text: string, url: string, form?: FormData) {
     setUploaded(null);
     setCompared(null);
     setFailure(null);
     setFund("");
     setAsOf("");
-    setBusy({ at: "upload", text: `Reading ${file.name}…` });
-    const form = new FormData();
-    form.append("file", file);
-    const body = await send<Uploaded>("/api/upload", {
-      body: form,
-      method: "POST",
-    });
+    setBusy({ at: "upload", text });
+    const body = await send<Uploaded>(url, { body: form, method: "POST" });
     setBusy(null);
     if ("problem" in body) {
       setFailure({ at: "upload", failure: body });
@@ -115,7 +118,9 @@ export default function Page() {
     setFailure(null);
     setBusy({
       at: "compare",
-      text: `Downloading prices for ${fund} and every stock in ${uploaded.fileName}, then comparing…`,
+      text: covered
+        ? `Comparing with the demo's committed closes for ${fund}…`
+        : `Downloading prices for ${fund} and every stock in ${uploaded.fileName}, then comparing…`,
     });
     const body = await send<Compared>("/api/compare", {
       body: JSON.stringify({ asOf, caseId: uploaded.caseId, fund }),
@@ -133,6 +138,9 @@ export default function Page() {
   const read =
     uploaded !== null && !isRefusal(uploaded.report) ? uploaded.report : null;
   const lastActivity = read?.activities.at(-1)?.date;
+  const demo = uploaded?.demo;
+  const covered =
+    demo !== undefined && demo.funds.includes(fund) && asOf <= demo.through;
   const accounts = uploaded === null ? null : accountsIn(uploaded);
   const choice = accounts && uploaded !== null && (
     <AccountChoice
@@ -167,7 +175,11 @@ export default function Page() {
   } else if (compared !== null) {
     result = (
       <ReportView
-        closes={UPLOAD_CLOSES}
+        closes={
+          "prices" in compared && compared.prices.committed
+            ? DEMO_CLOSES
+            : UPLOAD_CLOSES
+        }
         prices={"prices" in compared ? compared.prices : null}
         report={compared.report}
       />
@@ -258,6 +270,22 @@ export default function Page() {
                   </span>
                 )}
               </label>
+              {uploaded === null && (
+                <p className="small muted">
+                  No file?{" "}
+                  <button
+                    className="link"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      open("Reading the demo history…", "/api/demo")
+                    }
+                    type="button"
+                  >
+                    Try the demo history
+                  </button>
+                  , a made-up account holding four Canadian stocks.
+                </p>
+              )}
               {busyAt("upload")}
               {failedAt("upload")}
               {uploaded !== null && isRefusal(uploaded.report) && (
@@ -293,6 +321,9 @@ export default function Page() {
                     companies), or VFV (the S&amp;P 500). It has to trade in
                     your account&apos;s currency. A Canadian listing works
                     without .TO.
+                    {demo === undefined
+                      ? null
+                      : ` The demo has committed closes for ${demo.funds.join(", ")} through ${demo.through}, so those need no download.`}
                   </span>
                 </label>
                 <label className="field">

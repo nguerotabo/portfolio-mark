@@ -38,6 +38,8 @@ export type Ticker = {
  */
 export type Prices = {
   closes: number;
+  /** The closes were copied from demo/, not downloaded for this report. */
+  committed?: boolean;
   currency?: string | null;
   distributions: number;
   downloaded: string;
@@ -54,11 +56,21 @@ export type Split = {
   symbol: string;
 };
 
-/** `account` and `accounts` are set once a person has picked one account from a file that holds several. */
+/** The funds whose closes demo/ commits, and the last date they cover. */
+export type Committed = {
+  funds: string[];
+  through: string;
+};
+
+/**
+ * `account` and `accounts` are set once a person has picked one account from a file that holds several.
+ * `demo` is set for the demo history.
+ */
 export type Uploaded = {
   account?: string;
   accounts?: string[];
   caseId: string;
+  demo?: Committed;
   fileName: string;
   report: Report;
 };
