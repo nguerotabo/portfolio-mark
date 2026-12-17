@@ -7,9 +7,11 @@ export type Failure = {
   detail?: string;
   fallback?: Fallback;
   problem: string;
+  /** Java could not start: there is no jar, or no Java. A Java that started and then failed is not unavailable. */
+  unavailable?: boolean;
 };
 
-/** Sent only when Java cannot run: the last saved report, and whether it came from this request's file. */
+/** Sent only when Java could not start: the last saved report, and whether it came from this request's file. */
 export type Fallback = {
   sameFile: boolean;
   saved: Saved;
