@@ -254,7 +254,7 @@ class Replay:
             value += self._distribution_cash(lot)
         return value
 
-    def report(self) -> dict[str, Any]:
+    def report(self, cash: int) -> dict[str, Any]:
         symbols = sorted(set(self.account_lots) | set(self.dividends))
         picks = []
         account_total = 0
@@ -334,6 +334,7 @@ class Replay:
                 "benchmark": benchmark,
                 "account": account,
             },
+            "cash": cash,
             "steps": {
                 "whenMoneyArrived": when_money_arrived,
                 "cashAndSales": cash_and_sales,
@@ -453,7 +454,8 @@ def _walk(case_dir: str) -> dict[str, Any]:
                 {"currency": act.currency, "row": act.row},
                 "Second currency present.",
             )
-        running += act.cash
+        if has_deposit or act.kind != "buy":
+            running += act.cash
     if current_day is not None and has_deposit:
         _check_end_of_day(current_day, running)
 
@@ -473,7 +475,7 @@ def _walk(case_dir: str) -> dict[str, Any]:
     for act in activities:
         replay.apply(act)
     warnings = price_warnings(prices, splits)
-    report = replay.report()
+    report = replay.report(cash=running)
     shortfalls = report.pop("shortfalls")
     report["activities"] = rows
     report["warnings"] = warnings + shortfalls

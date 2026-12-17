@@ -276,6 +276,8 @@ Money fields are integer cents. Quantities and prices are strings, never JSON nu
 
 `paths` holds `allOnDayOne`, `fundOnYourDates`, `benchmark`, and `account`, each an integer number of cents.
 
+`cash` is an integer number of cents: your account's cash on the as-of date, the sum of every row's cash. In a file with no deposits, each purchase is its own contribution and brings exactly the cash it spends, so purchases are left out of that sum. It lets a person match `account` against the cash balance their broker shows.
+
 `steps` holds `whenMoneyArrived`, `cashAndSales`, and `stockSelection`, each an integer number of cents.
 
 `headline` is an integer number of cents.

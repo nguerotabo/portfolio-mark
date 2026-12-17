@@ -169,7 +169,7 @@ type BridgeRow = {
 };
 
 function Bridge({ report }: { report: FullReport }) {
-  const { asOf, fund, paths, steps } = report;
+  const { asOf, cash, fund, paths, steps } = report;
   const rows: BridgeRow[] = [
     {
       from: 0,
@@ -224,8 +224,7 @@ function Bridge({ report }: { report: FullReport }) {
       from: 0,
       kind: "path",
       label: "Your account",
-      meaning:
-        "What you actually have: your shares at the as-of close, plus your cash.",
+      meaning: `What you actually have: your shares at the ${asOf} close, plus ${formatCents(cash)} of cash.`,
       to: paths.account,
       value: paths.account,
     },
