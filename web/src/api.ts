@@ -27,14 +27,23 @@ export type Saved = {
   uploadedAt: string;
 };
 
+/** `currency` is the listing's. When it differs from the activities', Java converts the close. */
 export type Ticker = {
+  currency?: string | null;
   symbol: string;
   ticker: string | null;
 };
 
+/** The daily rate of `currency` into the activities' currency, from the source's `ticker`. */
+export type Rate = {
+  currency: string;
+  ticker: string;
+};
+
 /**
- * What scripts/fetch-prices wrote into the case. A null ticker returned no rows in the activities' currency.
- * A report saved before splits has no `splits`, and one saved before currencies has no `currency`.
+ * What scripts/fetch-prices wrote into the case. A null ticker had no listing that could be used.
+ * A report saved before splits has no `splits`, one saved before currencies has no `currency`,
+ * and one saved before conversion has no `rates`.
  */
 export type Prices = {
   closes: number;
@@ -43,6 +52,7 @@ export type Prices = {
   currency?: string | null;
   distributions: number;
   downloaded: string;
+  rates?: Rate[];
   source: string;
   splits?: Split[];
   tickers: Ticker[];

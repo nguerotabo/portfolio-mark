@@ -1,0 +1,7 @@
+{
+    "error": {
+      "code": "missing-rate",
+      "fields": { "currency": "USD", "date": "2026-06-12" },
+      "message": "No USD rate within 7 days of 2026-06-12."
+    }
+}

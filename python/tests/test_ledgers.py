@@ -106,3 +106,28 @@ def test_an_export_style_case_chooses_its_account_past_another_accounts_row() ->
     lines = files["activities.csv"].splitlines()
     assert ",OTHER,Other account,,CorporateAction,MERGER," in lines[1]
     assert lines[3].endswith(",CAD,6,$10,0,-$60")
+
+
+def test_one_stock_prices_in_usd_across_a_split_but_trades_stay_in_cad() -> None:
+    ledger = _cash_ledger()
+    stock = ("S1", tuple(Decimal("10") for _ in ledger.days))
+    ledger = replace(ledger, closes=ledger.closes + (stock,))
+    domestic = render(ledger)
+    assert "rates.csv" not in domestic
+    assert domestic["prices.csv"].startswith("symbol,date,close\n")
+    rates = tuple(Decimal(rate) for rate in ("1.35", "1.36", "1.37", "1.3725"))
+    foreign = replace(ledger, usd=("S1", rates))
+    assert render(foreign)["activities.csv"] == domestic["activities.csv"]
+    files = render(stock_split(foreign, "S1", 2))
+    prices = files["prices.csv"].splitlines()
+    assert prices[0] == "symbol,date,close,currency"
+    assert all(line.endswith(",") for line in prices[1:5])
+    assert all(line.endswith(",USD") for line in prices[5:])
+    assert prices[-1] == "S1,2024-01-11,5,USD"
+    assert files["rates.csv"].splitlines() == [
+        "currency,date,rate",
+        "USD,2024-01-08,1.35",
+        "USD,2024-01-09,1.36",
+        "USD,2024-01-10,1.37",
+        "USD,2024-01-11,1.3725",
+    ]

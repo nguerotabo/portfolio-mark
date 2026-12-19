@@ -1,0 +1,41 @@
+{
+    "asOf": "2026-06-13",
+    "fund": "FUND",
+    "paths": {
+      "allOnDayOne": 15680,
+      "fundOnYourDates": 15680,
+      "benchmark": 15680,
+      "account": 15098
+    },
+    "cash": 0,
+    "steps": {
+      "whenMoneyArrived": 0,
+      "cashAndSales": 0,
+      "stockSelection": -582
+    },
+    "headline": -582,
+    "picks": [
+      {
+        "symbol": "USST",
+        "impact": -582,
+        "dividends": 0,
+        "lots": [{ "account": 15098, "fund": 15680 }]
+      }
+    ],
+    "bestPick": null,
+    "largestDrag": "USST",
+    "activities": [
+      {
+        "date": "2026-03-02",
+        "time": null,
+        "type": "buy",
+        "symbol": "USST",
+        "currency": "CAD",
+        "quantity": "10",
+        "unitPrice": "14.00",
+        "cash": -14000,
+        "sourceRow": 2
+      }
+    ],
+    "warnings": []
+}

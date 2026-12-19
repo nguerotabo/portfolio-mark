@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from fractions import Fraction
 from typing import Any
 
@@ -24,11 +24,12 @@ from .reader import (
     read_activities,
     read_distributions,
     read_prices,
+    read_rates,
     read_run,
     read_splits,
 )
 
-WINDOW = 7  # days: the next close for a trade, the last close for a valuation
+WINDOW = 7  # days: next close for a trade, last close for a valuation, last rate for a close
 JUMP = Fraction(1, 5)  # 20%
 
 
@@ -98,11 +99,23 @@ class Replay:
         distributions: dict[date, Fraction],
         splits: list[Split],
         has_deposit: bool,
+        currency: str | None,
+        rates: dict[tuple[str, date], Fraction],
     ) -> None:
         self.run = run
         self.fund = run.fund
         self.as_of = run.as_of
         self.prices = prices
+        self.foreign = {
+            symbol: series.currency
+            for symbol, series in prices.series.items()
+            if series.currency and series.currency != currency
+        }
+        if self.fund in self.foreign:
+            # Neither fills nor valuations may use this listing. Keep the raw book for warnings.
+            self.prices = PriceBook(prices.series.copy())
+            del self.prices.series[self.fund]
+        self.rates = rates
         self.splits = splits
         self.distributions = sorted(
             (ex_date, amount / self.factor(run.fund, ex_date))
@@ -135,6 +148,18 @@ class Replay:
                 result *= split.ratio()
         return result
 
+    def rate(self, currency: str, day: date) -> Fraction:
+        """Look back from the close's own date, never from the as-of date."""
+        for offset in range(WINDOW + 1):
+            rate = self.rates.get((currency, day - timedelta(days=offset)))
+            if rate is not None:
+                return rate
+        raise Refusal(
+            "missing-rate",
+            {"currency": currency, "date": day.isoformat()},
+            f"No {currency} rate within {WINDOW} days of {day.isoformat()}.",
+        )
+
     def valuation(self, symbol: str) -> Fraction:
         """The close on the as-of date, or the last close in the 7 days before it."""
         if symbol not in self._valuations:
@@ -145,7 +170,11 @@ class Replay:
                     {"symbol": symbol, "date": self.as_of.isoformat()},
                     f"No close for {symbol} within {WINDOW} days of {self.as_of.isoformat()}.",
                 )
-            self._valuations[symbol] = found[1] / self.factor(symbol, found[0])
+            day, close = found
+            close /= self.factor(symbol, day)
+            if symbol in self.foreign:
+                close *= self.rate(self.foreign[symbol], day)
+            self._valuations[symbol] = close
         return self._valuations[symbol]
 
     def fill(self, symbol: str, day: date) -> tuple[date, Fraction]:
@@ -163,6 +192,31 @@ class Replay:
         return found[0], found[1] / self.factor(symbol, found[0])
 
     # --- the walk ---
+
+    def walk(self, activities: list[Activity]) -> None:
+        # Only lots still held need a valuation. Find the first such purchase for each symbol
+        # so its close and rate can refuse before the fund's closes, in purchase order.
+        held: dict[str, Fraction] = {}
+        first_buy: dict[str, int] = {}
+        for act in activities:
+            if act.kind not in ("buy", "sale"):
+                continue
+            shares = act.shares * self.factor(act.symbol, act.day)
+            if act.kind == "buy" and shares:
+                first_buy.setdefault(act.symbol, act.row)
+            change = shares if act.kind == "buy" else -shares
+            held[act.symbol] = held.get(act.symbol, Fraction(0)) + change
+            if held[act.symbol] < 0:
+                break  # the walk will refuse this sale
+            if not held[act.symbol]:
+                first_buy.pop(act.symbol, None)
+        for act in activities:
+            needs_valuation = first_buy.get(act.symbol) == act.row
+            if needs_valuation:
+                self.valuation(act.symbol)
+            self.apply(act)
+            if needs_valuation and act.cash:
+                self.valuation(self.fund)
 
     def apply(self, act: Activity) -> None:
         if act.kind == "buy":
@@ -467,9 +521,9 @@ def _walk(case_dir: str) -> dict[str, Any]:
         )
     _check_splits(activities, splits)
     by_symbol = read_distributions(os.path.join(case_dir, "distributions.csv"))
-    replay = Replay(run, prices, by_symbol.get(run.fund, {}), splits, has_deposit)
-    for act in activities:
-        replay.apply(act)
+    rates = read_rates(os.path.join(case_dir, "rates.csv"))
+    replay = Replay(run, prices, by_symbol.get(run.fund, {}), splits, has_deposit, currency, rates)
+    replay.walk(activities)
     warnings = price_warnings(prices, splits)
     report = replay.report(cash=running)
     shortfalls = report.pop("shortfalls")

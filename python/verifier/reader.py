@@ -149,6 +149,7 @@ def choose_account(rows: list[RawRow], account: str | None) -> list[RawRow]:
 class Series:
     dates: tuple[date, ...]
     closes: tuple[Fraction, ...]
+    currency: str = ""  # blank means the activities' currency
 
 
 class PriceBook:
@@ -183,17 +184,32 @@ def read_prices(path: str) -> PriceBook:
     if not os.path.exists(path):
         return PriceBook({})
     by_symbol: dict[str, dict[date, Fraction]] = {}
+    currencies: dict[str, str] = {}
     with open(path, newline="", encoding="utf-8-sig") as handle:
         for record in csv.DictReader(handle):
             symbol = record["symbol"].strip()
+            currency = (record.get("currency") or "").strip()
+            if currencies.setdefault(symbol, currency) != currency:
+                raise ValueError(f"prices.csv needs one currency per symbol: {symbol}")
             by_symbol.setdefault(symbol, {})[parse_date(record["date"])] = parse_number(
                 record["close"]
             )
     series = {}
     for symbol, closes in by_symbol.items():
         days = sorted(closes)
-        series[symbol] = Series(tuple(days), tuple(closes[day] for day in days))
+        series[symbol] = Series(tuple(days), tuple(closes[day] for day in days), currencies[symbol])
     return PriceBook(series)
+
+
+def read_rates(path: str) -> dict[tuple[str, date], Fraction]:
+    """One unit of the named currency, in the activities' currency on that date."""
+    if not os.path.exists(path):
+        return {}
+    with open(path, newline="", encoding="utf-8-sig") as handle:
+        return {
+            (record["currency"].strip(), parse_date(record["date"])): parse_number(record["rate"])
+            for record in csv.DictReader(handle)
+        }
 
 
 def read_distributions(path: str) -> dict[str, dict[date, Fraction]]:

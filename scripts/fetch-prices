@@ -19,19 +19,22 @@ symbol that contains a dot is the Yahoo ticker. Otherwise it tries SYMBOL.TO, th
 keeps the first that has a close on the date that symbol has to be priced on, or within 7 days
 after it. A symbol in activities.csv is priced from its own first activity, and only the account
 in account.json when that file is present. The comparison fund, named in run.json, is priced from
---start, including when the file also holds that fund. A listing with only later rows is skipped,
-and so is a listing Yahoo Finance prices in a currency other than the activities file's. A symbol
-none of the tickers can price gets no closes and is named in SOURCES.md, so Java refuses with a
-missing close if it needs one. A comparison fund whose every listing trades in another currency
-stops the download instead, naming those listings. The last line on stdout is a JSON summary, and
-it names the currency and the splits inside the dates.
+--start, including when the file also holds that fund. A listing with only later rows is skipped.
+A listing Yahoo Finance prices in a currency other than the activities file's comes last: a held
+stock keeps it only when no listing in the activities' currency covers its first activity, and
+then that currency's daily rate, such as USDCAD=X, is downloaded too. The comparison fund never
+keeps one, and a fund whose every listing trades in another currency stops the download, naming
+those listings. A symbol none of the tickers can price gets no closes and is named in SOURCES.md,
+so Java refuses with a missing close if it needs one. The last line on stdout is a JSON summary,
+and it names the currency, each ticker's currency, the rates, and the splits inside the dates.
 
-Writes prices.csv (symbol,date,close), distributions.csv (symbol,ex_date,amount_per_share) when
-any symbol paid one, splits.csv (symbol,date,new_shares,old_shares) when any symbol split inside
-the dates, and SOURCES.md, all in --out, replacing what was there. Closes are raw: not adjusted
-for distributions (auto_adjust=False), and not for splits either. Yahoo Finance divides every
-close and distribution before a split by its ratio, so each one is multiplied back by the ratios
-of the ticker's splits after its date, including splits after --end.
+Writes prices.csv (symbol,date,close, plus currency when a close is in another currency),
+rates.csv (currency,date,rate) when one is, distributions.csv (symbol,ex_date,amount_per_share)
+when any symbol paid one, splits.csv (symbol,date,new_shares,old_shares) when any symbol split
+inside the dates, and SOURCES.md, all in --out, replacing what was there. Closes are raw: not
+adjusted for distributions (auto_adjust=False), and not for splits either. Yahoo Finance divides
+every close and distribution before a split by its ratio, so each one is multiplied back by the
+ratios of the ticker's splits after its date, including splits after --end.
 """
 
 import argparse
@@ -46,7 +49,9 @@ from pathlib import Path
 
 CLOSE_PLACES = Decimal("0.0001")
 AMOUNT_PLACES = Decimal("0.000001")
-# A close on the day a symbol has to be priced, or on the 7th day after it, counts.
+RATE_PLACES = Decimal("0.000001")
+# A close on the day a symbol has to be priced, or on the 7th day after it, counts. A rate on a
+# close's date, or on the 7th day before it, counts.
 CLOSE_WINDOW = dt.timedelta(days=7)
 # Yahoo Finance gives a ratio as a float, such as 0.1 for a 1-for-10 consolidation.
 MOST_SHARES_IN_A_RATIO = 1000
@@ -118,10 +123,16 @@ def main():
         account = json_text(args.out / "account.json", "account")
         currency = account_currency(args.out / "activities.csv", account)
         fund = json_text(args.out / "run.json", "fund")
-    closes, distributions, splits, used = [], [], [], []
+    closes, distributions, splits, used, others = [], [], [], [], set()
     for symbol, tickers in pairs:
         ticker, history, currencies = first_with_rows(
-            yfinance, tickers, args.start, args.end, anchors.get(symbol), currency
+            yfinance,
+            tickers,
+            args.start,
+            args.end,
+            anchors.get(symbol),
+            currency,
+            convert=args.upload and symbol != fund,
         )
         if ticker is None and not args.upload:
             sys.exit(f"No rows for {tickers[0]} from {args.start} to {args.end}.")
@@ -132,6 +143,10 @@ def main():
         used.append((symbol, ticker, tickers, currencies))
         if ticker is None:
             continue
+        listed = currencies.get(ticker)
+        other = listed if currency is not None and listed != currency else ""
+        if other:
+            others.add(other)
         ratios = split_history(yfinance, ticker)
         for stamp, row in history.iterrows():
             day = stamp.date()
@@ -139,7 +154,8 @@ def main():
             factor = later_ratios(ratios, day)
             # A row that only carries a distribution has no close. Never write one for it.
             if not math.isnan(row["Close"]):
-                closes.append((symbol, text, decimal_text(row["Close"], CLOSE_PLACES, factor)))
+                close = decimal_text(row["Close"], CLOSE_PLACES, factor)
+                closes.append((symbol, text, close, other))
             if row.get("Dividends", 0):
                 amount = decimal_text(row["Dividends"], AMOUNT_PLACES, factor)
                 distributions.append((symbol, text, amount))
@@ -150,8 +166,20 @@ def main():
     if all(ticker is None for _, ticker, _, _ in used):
         sys.exit("No rows from Yahoo Finance for any symbol. Check the network and the symbols.")
 
+    rates, rate_tickers = [], {}
+    for other in sorted(others):
+        rate_tickers[other], rows = rate_rows(yfinance, other, currency, args.start, args.end)
+        rates.extend(rows)
+
     args.out.mkdir(parents=True, exist_ok=True)
-    write_csv(args.out / "prices.csv", ["symbol", "date", "close"], closes)
+    rate_file = args.out / "rates.csv"
+    if rate_tickers:
+        write_csv(args.out / "prices.csv", ["symbol", "date", "close", "currency"], closes)
+        write_csv(rate_file, ["currency", "date", "rate"], rates)
+    else:
+        write_csv(args.out / "prices.csv", ["symbol", "date", "close"], [r[:3] for r in closes])
+        if rate_file.exists():
+            rate_file.unlink()
     paid = args.out / "distributions.csv"
     if distributions:
         write_csv(paid, ["symbol", "ex_date", "amount_per_share"], distributions)
@@ -162,19 +190,30 @@ def main():
         write_csv(split_file, ["symbol", "date", "new_shares", "old_shares"], splits)
     elif split_file.exists():
         split_file.unlink()
-    write_sources(args, used, len(closes), len(distributions), sorted(splits), anchors, currency)
+    counts = (len(closes), len(distributions), len(rates))
+    write_sources(args, used, counts, sorted(splits), anchors, currency, rate_tickers)
     if args.upload:
         summary = {
             "closes": len(closes),
             "currency": currency,
             "distributions": len(distributions),
             "downloaded": dt.date.today().isoformat(),
+            "rates": [
+                {"currency": other, "ticker": ticker} for other, ticker in rate_tickers.items()
+            ],
             "source": "Yahoo Finance",
             "splits": [
                 {"date": day, "newShares": new, "oldShares": old, "symbol": symbol}
                 for symbol, day, new, old in sorted(splits)
             ],
-            "tickers": [{"symbol": symbol, "ticker": ticker} for symbol, ticker, _, _ in used],
+            "tickers": [
+                {
+                    "currency": currencies.get(ticker) if ticker else None,
+                    "symbol": symbol,
+                    "ticker": ticker,
+                }
+                for symbol, ticker, _, currencies in used
+            ],
         }
         print(json.dumps(summary))
     else:
@@ -266,15 +305,18 @@ def account_currency(path, account):
     return None
 
 
-def first_with_rows(yfinance, tickers, start, end, anchor=None, currency=None):
+def first_with_rows(yfinance, tickers, start, end, anchor=None, currency=None, convert=False):
     """The first ticker to keep, with its rows, or None for both, and each listing's currency.
 
     With no `anchor`, the first ticker that returns any row. With one, the first whose rows
     include a close on that day or within 7 days after it. With a `currency`, only a listing
-    Yahoo Finance prices in that currency. The history is still the whole window. The currencies
-    map every ticker that returned rows to its currency, None when Yahoo Finance names none.
+    Yahoo Finance prices in that currency, unless `convert` is set: then, when none of those
+    covers, the first listing in another named currency that does. The history is still the whole
+    window. The currencies map every ticker that returned rows to its currency, None when Yahoo
+    Finance names none.
     """
     currencies = {}
+    fallback = None
     for ticker in tickers:
         listing = yfinance.Ticker(ticker)
         history = listing.history(
@@ -286,12 +328,43 @@ def first_with_rows(yfinance, tickers, start, end, anchor=None, currency=None):
         if history.empty:
             continue
         currencies[ticker] = listing.history_metadata.get("currency")
-        if currency is not None and currencies[ticker] != currency:
-            continue
         if anchor is not None and not covers(close_days(history), anchor):
             continue
-        return ticker, history, currencies
+        if currency is None or currencies[ticker] == currency:
+            return ticker, history, currencies
+        if convert and fallback is None and currencies[ticker] is not None:
+            fallback = ticker, history
+    if fallback is not None:
+        return fallback[0], fallback[1], currencies
     return None, None, currencies
+
+
+def rate_rows(yfinance, other, currency, start, end):
+    """Yahoo Finance's ticker for one `other` in `currency`, and its daily closes as rates.
+
+    The window starts 7 days before `start`, since a close may use a rate from the 7 days before
+    it. A blank, zero, or negative rate is left out, and so is a rate after `end`, which Yahoo
+    Finance can return for the next day.
+    """
+    ticker = f"{other}{currency}=X"
+    history = yfinance.Ticker(ticker).history(
+        start=(start - CLOSE_WINDOW).isoformat(),
+        end=(end + dt.timedelta(days=1)).isoformat(),
+        auto_adjust=False,
+        actions=False,
+    )
+    rows = []
+    for stamp, row in history.iterrows():
+        if missing_close(row["Close"]):
+            continue
+        rate = decimal_text(row["Close"], RATE_PLACES)
+        if Decimal(rate) <= 0:
+            continue
+        day = stamp.date() if isinstance(stamp, dt.datetime) else stamp
+        if day > end:
+            continue
+        rows.append((other, day.isoformat(), rate))
+    return ticker, rows
 
 
 def other_currency(symbol, currency, currencies):
@@ -341,9 +414,10 @@ def write_csv(path, header, rows):
         writer.writerows(sorted(rows))
 
 
-def write_sources(args, used, close_count, distribution_count, splits, anchors, currency):
+def write_sources(args, used, counts, splits, anchors, currency, rate_tickers):
     import yfinance
 
+    close_count, distribution_count, rate_count = counts
     lines = []
     for symbol, ticker, tried, currencies in used:
         if ticker is None:
@@ -367,6 +441,8 @@ def write_sources(args, used, close_count, distribution_count, splits, anchors, 
         else:
             found = currencies.get(ticker)
             priced = f", in {found}" if found else ""
+            if found in rate_tickers:
+                priced += f", converted to {currency} with `{rate_tickers[found]}`"
             lines.append(f"- `{symbol}`: Yahoo Finance `{ticker}`{priced}")
     tickers = "\n".join(lines)
     if splits:
@@ -376,6 +452,15 @@ def write_sources(args, used, close_count, distribution_count, splits, anchors, 
         split_text = f"`splits.csv` holds the splits inside the dates: {named}."
     else:
         split_text = "No split fell inside the dates."
+    rate_text = ""
+    if rate_tickers:
+        named = ", ".join(f"`{ticker}`" for ticker in rate_tickers.values())
+        rate_text = f"""
+`rates.csv` holds {rate_count} daily rates into {currency}, the Yahoo Finance close of {named},
+rounded to 6 decimals, from 7 days before the dates. Java converts a held stock's valuation close
+with the rate on that close's date, or the last one in the 7 days before it. A market rate is not
+the rate a broker converts at, which includes its fee.
+"""
     text = f"""# Sources
 
 Downloaded once by `scripts/fetch-prices` on {dt.date.today().isoformat()}, with yfinance
@@ -388,7 +473,7 @@ distributions), rounded to 4 decimals. `distributions.csv` holds {distribution_c
 distributions by ex-date, per share, rounded to 6 decimals. Yahoo Finance adjusts both for
 splits, so each was multiplied by the ratios of the ticker's later splits, including splits after
 the dates, before rounding. {split_text}
-"""
+{rate_text}"""
     (args.out / "SOURCES.md").write_text(text)
 
 

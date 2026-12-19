@@ -77,7 +77,12 @@ const HELP: Record<string, (fields: Fields) => Help> = {
   "missing-close": ({ date, symbol }) => ({
     explain: `There is no close for ${symbol} within 7 days of ${date}, and the page never makes one up.`,
     title: "A price is missing",
-    todo: "If it is the comparison fund, check the symbol you typed. A stock that was renamed or delisted, or that trades only in a currency other than your account's, cannot be priced.",
+    todo: "If it is the comparison fund, check the symbol you typed, and pick one that trades in your account's currency. A stock that was renamed or delisted cannot be priced.",
+  }),
+  "missing-rate": ({ currency, date }) => ({
+    explain: `A stock you hold trades in ${currency}, so its close on ${date} is converted into your account's currency. The price source has no ${currency} rate on that day or in the 7 days before it, and the page never makes one up.`,
+    title: "An exchange rate is missing",
+    todo: "Try again later, or pick another as-of date.",
   }),
   oversell: ({ date, symbol }) => ({
     explain: `On ${date}, the file sells more ${symbol} than it holds. Usually the file starts after those shares were bought.`,
