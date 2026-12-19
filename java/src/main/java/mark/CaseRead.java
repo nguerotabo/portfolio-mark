@@ -14,6 +14,7 @@ import mark.analytics.Splits;
 import mark.ledger.Activity;
 import mark.ledger.CsvReader;
 import mark.ledger.Fields;
+import mark.ledger.Split;
 import mark.market.Market;
 
 /**
@@ -46,7 +47,7 @@ public sealed interface CaseRead
   }
 
   private static CaseRead read(Path caseFolder, List<Activity> rows) {
-    Market.Book market = Market.read(caseFolder);
+    Market.Book market = Market.read(caseFolder).inCurrency(currency(rows));
     List<Warning> warnings = new ArrayList<>();
     for (Market.Warning warning : market.warnings()) {
       warnings.add(new Warning(warning.code(), warning.fields(), warning.message()));
@@ -79,6 +80,16 @@ public sealed interface CaseRead
     } catch (IOException ex) {
       throw new UncheckedIOException(ex);
     }
+  }
+
+  /** The first row's currency in sort order. A split row's currency is not read. */
+  private static String currency(List<Activity> rows) {
+    for (Activity row : rows) {
+      if (!(row instanceof Split)) {
+        return row.currency();
+      }
+    }
+    return "";
   }
 
   /** The account named by {@code account.json}, or null when the case has none. */

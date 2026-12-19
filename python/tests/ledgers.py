@@ -4,6 +4,7 @@ One to five symbols, sometimes the comparison fund itself. Deposits (EFT, Intera
 other routes, and cashback), buys, sales no larger than the shares held, dividends, interest,
 fees, and withdrawals. Some files arrive the way an export can: a byte-order mark, an extra
 column, the closing line, and other type and sub-type names that read the same.
+Some ledgers price one held stock in USD, with a daily rate into CAD.
 The fund has distributions, and a close on every date the ledger needs. When the ledger has
 deposits, purchases and withdrawals never take cash below zero. A ledger without deposits has no
 withdrawal. Some withdrawals take all the cash they can, so a contribution path can come up short.
@@ -131,6 +132,8 @@ class Ledger:
     style: str = "plain"
     # (symbol, day): a 2-for-1 split, written to splits.csv.
     splits: tuple[tuple[str, int], ...] = ()
+    # One held stock's symbol and the USD rates in day order. Trades are still in CAD.
+    usd: tuple[str, tuple[Decimal, ...]] | None = None
 
     def close_on(self, symbol: str) -> tuple[Decimal, ...]:
         for name, series in self.closes:
@@ -303,6 +306,12 @@ def draw_book(
 
     distribution_day = None if flat else 5
     distribution = None if flat else Decimal("0.50")
+    usd = None
+    stocks = [symbol for symbol, shares in held.items() if shares and symbol != FUND]
+    if stocks and not half and draw(st.booleans()):
+        symbol = draw(st.sampled_from(stocks))
+        rates = tuple(Decimal(draw(st.integers(12_000, 15_000))) / 10_000 for _ in days)
+        usd = (symbol, rates)
     ledger = Ledger(
         days,
         len(days) - 1,
@@ -311,6 +320,7 @@ def draw_book(
         distribution,
         tuple(rows),
         draw(st.sampled_from(STYLES)),
+        usd=usd,
     )
     extra_withdrawal = None
     if deposits:
@@ -536,6 +546,12 @@ def render(ledger: Ledger) -> dict[str, str]:
         lines = ["symbol,date,new_shares,old_shares"]
         lines += [f"{symbol},{ledger.days[day].isoformat()},2,1" for symbol, day in ledger.splits]
         files["splits.csv"] = "\n".join(lines) + "\n"
+    if ledger.usd is not None:
+        _, rates = ledger.usd
+        lines = ["currency,date,rate"]
+        for day, rate in zip(ledger.days, rates, strict=True):
+            lines.append(f"USD,{day.isoformat()},{plain(rate)}")
+        files["rates.csv"] = "\n".join(lines) + "\n"
     if ledger.style == "export":
         files["account.json"] = '{"account": "' + ACCOUNT + '"}\n'
     return files
@@ -631,10 +647,13 @@ def _activity(ledger: Ledger, row: Row) -> list[str]:
 
 
 def _prices(ledger: Ledger) -> str:
-    lines = ["symbol,date,close"]
+    lines = ["symbol,date,close" + (",currency" if ledger.usd else "")]
     for symbol, series in ledger.closes:
         if len(series) != len(ledger.days):
             raise ValueError(f"{symbol} needs a close on every date")
+        currency = ""
+        if ledger.usd is not None:
+            currency = ",USD" if symbol == ledger.usd[0] else ","
         for day, close in zip(ledger.days, series, strict=True):
-            lines.append(f"{symbol},{day.isoformat()},{plain(close)}")
+            lines.append(f"{symbol},{day.isoformat()},{plain(close)}{currency}")
     return "\n".join(lines) + "\n"

@@ -12,6 +12,7 @@ const RUN_FILES = [
   "prices.csv",
   "distributions.csv",
   "splits.csv",
+  "rates.csv",
   "SOURCES.md",
 ];
 const UPLOAD_FILE = "upload.json";

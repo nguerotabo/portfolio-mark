@@ -557,17 +557,33 @@ function Transactions({ activities }: { activities: Activity[] }) {
 }
 
 function Sources({ prices }: { prices: Prices }) {
+  const rates = prices.rates ?? [];
+  const converted = (currency: string | null | undefined): boolean =>
+    Boolean(currency && prices.currency && currency !== prices.currency);
   return (
     <>
       <p className="small muted">
         {count(prices.closes, "raw close")} and{" "}
         {count(prices.distributions, "cash distribution")} from {prices.source}
-        {prices.currency
+        {prices.currency && rates.length === 0
           ? `, all in ${prices.currency} like your activities`
           : ""}
         , downloaded {prices.downloaded}{" "}
         {prices.committed ? "and committed in demo/" : "for this report"}.
       </p>
+      {rates.length > 0 ? (
+        <p className="small muted">
+          A stock you hold that trades only in another currency is valued at its
+          close times that day&apos;s rate into {prices.currency}, from{" "}
+          {prices.source}{" "}
+          {rates
+            .map(({ currency, ticker }) => `${ticker} for ${currency}`)
+            .join(", ")}
+          . That is the market rate, not the rate your broker converts at, which
+          includes its fee. The comparison fund is always priced in{" "}
+          {prices.currency}.
+        </p>
+      ) : null}
       {prices.splits && prices.splits.length > 0 ? (
         <p className="small muted">
           The source adjusts for splits, so its closes and distributions were
@@ -591,10 +607,16 @@ function Sources({ prices }: { prices: Prices }) {
             </tr>
           </thead>
           <tbody>
-            {prices.tickers.map(({ symbol, ticker }) => (
+            {prices.tickers.map(({ currency, symbol, ticker }) => (
               <tr key={symbol}>
                 <td>{symbol}</td>
-                <td>{ticker ?? "No usable listing, so no closes"}</td>
+                <td>
+                  {ticker === null
+                    ? "No usable listing, so no closes"
+                    : converted(currency)
+                      ? `${ticker}, in ${currency}, converted to ${prices.currency}`
+                      : ticker}
+                </td>
               </tr>
             ))}
           </tbody>
