@@ -21,7 +21,7 @@ type Stage = "compare" | "fixture" | "upload";
 /**
  * One page, three steps. Upload a file and Java's read-only report lists its activities. Type a
  * fund and an as-of date, and the report Java writes after the download is the result. When Java
- * cannot run, the last saved report takes its place, under the upload it came from.
+ * cannot start, the last saved report takes its place, under the upload it came from.
  * ?case=<fixture> shows a committed fixture instead, with its own prices and no download.
  */
 export default function Page() {
@@ -65,7 +65,7 @@ export default function Page() {
     setFailure(null);
     setFund("");
     setAsOf("");
-    setBusy({ at: "upload", text: `Reading ${file.name} with Java…` });
+    setBusy({ at: "upload", text: `Reading ${file.name}…` });
     const form = new FormData();
     form.append("file", file);
     const body = await send<Uploaded>("/api/upload", {
@@ -86,7 +86,7 @@ export default function Page() {
     }
     setCompared(null);
     setFailure(null);
-    setBusy({ at: "upload", text: `Reading account ${account} with Java…` });
+    setBusy({ at: "upload", text: `Reading account ${account}…` });
     const body = await send<Uploaded>("/api/account", {
       body: JSON.stringify({ account, caseId: uploaded.caseId }),
       headers: { "content-type": "application/json" },
@@ -115,7 +115,7 @@ export default function Page() {
     setFailure(null);
     setBusy({
       at: "compare",
-      text: `Downloading prices for ${fund} and every stock in ${uploaded.fileName}, then running Java…`,
+      text: `Downloading prices for ${fund} and every stock in ${uploaded.fileName}, then comparing…`,
     });
     const body = await send<Compared>("/api/compare", {
       body: JSON.stringify({ asOf, caseId: uploaded.caseId, fund }),
@@ -288,7 +288,9 @@ export default function Page() {
                     value={fund}
                   />
                   <span className="small muted">
-                    The fund to measure your picks against. A Canadian listing
+                    The fund to measure your picks against, for example XEQT
+                    (stocks worldwide), XIU (60 of Canada&apos;s largest
+                    companies), or VFV (the S&amp;P 500). A Canadian listing
                     works without .TO.
                   </span>
                 </label>
@@ -320,12 +322,14 @@ export default function Page() {
               {busyAt("compare")}
             </Step>
 
-            <Step
-              done={false}
-              number={3}
-              open={result !== null || failure?.at === "compare"}
-              title={result === null ? "Read the result" : "Your result"}
-            />
+            {result === null && (
+              <Step
+                done={false}
+                number={3}
+                open={false}
+                title="Read the result"
+              />
+            )}
           </div>
         )}
 
@@ -333,10 +337,6 @@ export default function Page() {
         {failedAt("fixture")}
         {result}
       </main>
-      <footer className="wrap footer">
-        Every amount on this page is a field of the report Java wrote. The page
-        places and words them, and never computes one.
-      </footer>
     </>
   );
 }
