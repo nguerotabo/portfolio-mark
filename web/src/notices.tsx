@@ -237,21 +237,16 @@ function Words({ help, notice }: { help: Help | undefined; notice: Notice }) {
   );
 }
 
-/** Java does not keep its fields in one order, so they are listed in ASCII order of their names. */
+/** In the order Java wrote them, which is the order the spec lists each code's keys. */
 function Fields({ fields }: { fields: Fields }) {
   return (
     <dl className="fields">
-      {Object.keys(fields)
-        .sort()
-        .map((name) => {
-          const value = fields[name];
-          return (
-            <Fragment key={name}>
-              <dt>{LABELS[name] ?? name}</dt>
-              <dd>{Array.isArray(value) ? value.join(", ") : String(value)}</dd>
-            </Fragment>
-          );
-        })}
+      {Object.entries(fields).map(([name, value]) => (
+        <Fragment key={name}>
+          <dt>{LABELS[name] ?? name}</dt>
+          <dd>{Array.isArray(value) ? value.join(", ") : String(value)}</dd>
+        </Fragment>
+      ))}
     </dl>
   );
 }

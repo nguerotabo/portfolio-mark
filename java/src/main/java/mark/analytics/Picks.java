@@ -11,6 +11,7 @@ import mark.ledger.CsvReader;
 import mark.ledger.Deposit;
 import mark.ledger.Dividend;
 import mark.ledger.Fee;
+import mark.ledger.Fields;
 import mark.ledger.Interest;
 import mark.ledger.Sell;
 import mark.ledger.Split;
@@ -127,7 +128,7 @@ public final class Picks {
     long deposits = 0;
     long spent = 0;
     long withdrawn = 0;
-    long interestAndTax = 0;
+    long interestTaxAndFees = 0;
     boolean hasDeposits = false;
 
     for (Activity activity : activities) {
@@ -176,9 +177,9 @@ public final class Picks {
           deposits += deposit.cash();
         }
         case Withdrawal withdrawal -> withdrawn += -withdrawal.cash();
-        case Interest interest -> interestAndTax += interest.cash();
-        case Tax tax -> interestAndTax += tax.cash();
-        case Fee fee -> interestAndTax += fee.cash();
+        case Interest interest -> interestTaxAndFees += interest.cash();
+        case Tax tax -> interestTaxAndFees += tax.cash();
+        case Fee fee -> interestTaxAndFees += fee.cash();
         case Dividend dividend -> receiveDividend(dividend, dividendsBySymbol);
         case Split split -> {
           // Splits enter through the share basis of every close and share count, not here.
@@ -187,7 +188,7 @@ public final class Picks {
     }
 
     long contributions = hasDeposits ? deposits : spent;
-    long cashOutsideLots = contributions - spent - withdrawn + interestAndTax;
+    long cashOutsideLots = contributions - spent - withdrawn + interestTaxAndFees;
 
     Map<String, List<OpenLot>> symbols = new TreeMap<>(lotsBySymbol);
     for (String symbol : dividendsBySymbol.keySet()) {
@@ -257,7 +258,7 @@ public final class Picks {
       return new Refused(
           new CsvReader.Error(
               "oversell",
-              Map.of("symbol", sell.symbol(), "date", sell.date().toString()),
+              Fields.of("symbol", sell.symbol(), "date", sell.date().toString()),
               "Sale of "
                   + sell.quantity()
                   + " "

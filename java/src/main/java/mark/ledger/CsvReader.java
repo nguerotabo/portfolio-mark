@@ -1,16 +1,12 @@
 package mark.ledger;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.math.BigDecimal;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,11 +32,11 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
 
   /** Reads only {@code account}'s rows, or every row when {@code account} is null. */
   public static CsvReader read(Path activitiesCsv, String account) {
-    List<String> lines = readLines(activitiesCsv);
+    List<String> lines = Csv.readLines(activitiesCsv);
     if (lines.isEmpty()) {
       return missingColumn("effective_date");
     }
-    Map<String, Integer> columns = header(split(withoutByteOrderMark(lines.get(0))));
+    Map<String, Integer> columns = Csv.columns(Csv.split(withoutByteOrderMark(lines.get(0))));
     String dateColumn = dateColumn(columns);
     if (dateColumn == null) {
       return missingColumn("effective_date");
@@ -52,7 +48,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     }
     Map<Integer, List<String>> rows = new LinkedHashMap<>();
     for (int i = 1; i < lines.size(); i++) {
-      List<String> cells = split(lines.get(i));
+      List<String> cells = Csv.split(lines.get(i));
       if (!skipped(cells)) {
         rows.put(i + 1, cells);
       }
@@ -61,9 +57,9 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     if (accounts != null) {
       return accounts;
     }
-    List<ReadPiece> pieces = new ArrayList<>();
+    List<Activity> activities = new ArrayList<>();
     for (Map.Entry<Integer, List<String>> row : rows.entrySet()) {
-      if (account != null && !cell(columns, row.getValue(), "account_id").equals(account)) {
+      if (account != null && !Csv.cell(columns, row.getValue(), "account_id").equals(account)) {
         continue;
       }
       ReadPiece piece = readRow(columns, dateColumn, row.getValue(), row.getKey());
@@ -71,42 +67,37 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
         return piece.error();
       }
       if (piece.activity() != null) {
-        pieces.add(piece);
+        activities.add(piece.activity());
       }
     }
 
-    pieces.sort(
-        Comparator.comparing((ReadPiece piece) -> piece.activity().date())
-            .thenComparing(
-                piece -> piece.activity().time(), Comparator.nullsFirst(Comparator.naturalOrder()))
-            .thenComparingInt(piece -> piece.activity().sourceRow()));
-    CsvReader ledger = ledger(pieces);
+    activities.sort(
+        Comparator.comparing(Activity::date)
+            .thenComparing(Activity::time, Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparingInt(Activity::sourceRow));
+    CsvReader ledger = ledger(activities);
     if (ledger != null) {
       return ledger;
-    }
-    List<Activity> activities = new ArrayList<>();
-    for (ReadPiece piece : pieces) {
-      activities.add(piece.activity());
     }
     return new Success(List.copyOf(activities));
   }
 
   private static ReadPiece readRow(
       Map<String, Integer> columns, String dateColumn, List<String> cells, int sourceRow) {
-    String type = cell(columns, cells, "activity_type");
-    String subType = cell(columns, cells, "activity_sub_type");
-    String symbol = emptyAsNull(cell(columns, cells, "symbol"));
+    String type = Csv.cell(columns, cells, "activity_type");
+    String subType = Csv.cell(columns, cells, "activity_sub_type");
+    String symbol = emptyAsNull(Csv.cell(columns, cells, "symbol"));
     RowKind kind = kind(type, subType);
     boolean cashOnly = kind == RowKind.MONEY_MOVEMENT || kind == RowKind.BONUS;
     if (kind == null || cashOnly && symbol != null || kind == RowKind.SPLIT && symbol == null) {
       return bad(unknownType(type, subType, sourceRow));
     }
 
-    LocalDate date = date(cell(columns, cells, dateColumn));
+    LocalDate date = date(Csv.cell(columns, cells, dateColumn));
     if (date == null) {
       return bad(badCell(sourceRow, dateColumn));
     }
-    String timeText = cell(columns, cells, "effective_time");
+    String timeText = Csv.cell(columns, cells, "effective_time");
     LocalTime time = time(timeText);
     if (time == null && !timeText.isEmpty()) {
       return bad(badCell(sourceRow, "effective_time"));
@@ -114,7 +105,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     if (kind == RowKind.SPLIT) {
       return splitRow(columns, cells, sourceRow, date, time, symbol);
     }
-    BigDecimal dollars = decimal(cell(columns, cells, "net_cash_amount"));
+    BigDecimal dollars = decimal(Csv.cell(columns, cells, "net_cash_amount"));
     if (dollars == null || dollars.stripTrailingZeros().scale() > 2) {
       return bad(badCell(sourceRow, "net_cash_amount"));
     }
@@ -122,10 +113,9 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
       return ReadPiece.SKIPPED;
     }
     long cash = cents(dollars);
-    String currency = cell(columns, cells, "currency");
-    String accountId = cell(columns, cells, "account_id");
-    String quantity = plain(emptyAsNull(cell(columns, cells, "quantity")));
-    String unitPrice = plain(emptyAsNull(cell(columns, cells, "unit_price")));
+    String currency = Csv.cell(columns, cells, "currency");
+    String quantity = plain(emptyAsNull(Csv.cell(columns, cells, "quantity")));
+    String unitPrice = plain(emptyAsNull(Csv.cell(columns, cells, "unit_price")));
 
     switch (kind) {
       case SPLIT -> throw new IllegalStateException("A split row is read by splitRow");
@@ -137,7 +127,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
         if (decimal(unitPrice) == null) {
           return bad(badCell(sourceRow, "unit_price"));
         }
-        String commissionText = cell(columns, cells, "commission");
+        String commissionText = Csv.cell(columns, cells, "commission");
         if (!commissionText.isEmpty() && decimal(commissionText) == null) {
           return bad(badCell(sourceRow, "commission"));
         }
@@ -150,62 +140,33 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
             buy
                 ? new Buy(sourceRow, date, time, symbol, currency, shares, unitPrice, cash)
                 : new Sell(sourceRow, date, time, symbol, currency, shares, unitPrice, cash);
-        return ok(trade, accountId, currency, dollars, false);
+        return ok(trade);
       }
       case MONEY_MOVEMENT, BONUS -> {
         if (dollars.signum() < 0) {
           return ok(
-              new Withdrawal(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-              accountId,
-              currency,
-              dollars,
-              false);
+              new Withdrawal(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash));
         }
-        return ok(
-            new Deposit(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-            accountId,
-            currency,
-            dollars,
-            true);
+        return ok(new Deposit(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash));
       }
       case DIVIDEND -> {
         if (symbol == null) {
           return bad(
               new Error(
                   "dividend-symbol",
-                  fields("row", sourceRow),
+                  Fields.of("row", sourceRow),
                   "Dividend with no symbol at row " + sourceRow + "."));
         }
-        return ok(
-            new Dividend(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-            accountId,
-            currency,
-            dollars,
-            false);
+        return ok(new Dividend(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash));
       }
       case INTEREST -> {
-        return ok(
-            new Interest(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-            accountId,
-            currency,
-            dollars,
-            false);
+        return ok(new Interest(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash));
       }
       case TAX -> {
-        return ok(
-            new Tax(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-            accountId,
-            currency,
-            dollars,
-            false);
+        return ok(new Tax(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash));
       }
       case FEE -> {
-        return ok(
-            new Fee(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash),
-            accountId,
-            currency,
-            dollars,
-            false);
+        return ok(new Fee(sourceRow, date, time, symbol, currency, quantity, unitPrice, cash));
       }
     }
     throw new IllegalStateException("Unhandled kind " + kind);
@@ -219,23 +180,18 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
       LocalDate date,
       LocalTime time,
       String symbol) {
-    String cashText = cell(columns, cells, "net_cash_amount");
+    String cashText = Csv.cell(columns, cells, "net_cash_amount");
     BigDecimal dollars = cashText.isEmpty() ? BigDecimal.ZERO : decimal(cashText);
     if (dollars == null || dollars.signum() != 0) {
       return bad(badCell(sourceRow, "net_cash_amount"));
     }
-    String quantity = cell(columns, cells, "quantity");
+    String quantity = Csv.cell(columns, cells, "quantity");
     if (decimal(quantity) == null) {
       return bad(badCell(sourceRow, "quantity"));
     }
-    String currency = cell(columns, cells, "currency");
-    String unitPrice = plain(emptyAsNull(cell(columns, cells, "unit_price")));
-    return ok(
-        new Split(sourceRow, date, time, symbol, currency, plain(quantity), unitPrice, 0),
-        cell(columns, cells, "account_id"),
-        currency,
-        BigDecimal.ZERO,
-        false);
+    String currency = Csv.cell(columns, cells, "currency");
+    String unitPrice = plain(emptyAsNull(Csv.cell(columns, cells, "unit_price")));
+    return ok(new Split(sourceRow, date, time, symbol, currency, plain(quantity), unitPrice, 0));
   }
 
   /** How a row is read, from its type alone. Null when this version cannot read the row. */
@@ -283,7 +239,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     List<String> accounts = new ArrayList<>();
     int secondRow = 0;
     for (Map.Entry<Integer, List<String>> row : rows.entrySet()) {
-      String id = cell(columns, row.getValue(), "account_id");
+      String id = Csv.cell(columns, row.getValue(), "account_id");
       if (!accounts.contains(id)) {
         accounts.add(id);
         if (accounts.size() == 2) {
@@ -296,86 +252,82 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     }
     return new Error(
         "account",
-        fields("row", secondRow, "accounts", List.copyOf(accounts)),
+        Fields.of("row", secondRow, "accounts", List.copyOf(accounts)),
         "Second account at row " + secondRow + ". The file holds " + accounts + ".");
   }
 
-  private static ReadPiece ok(
-      Activity activity, String accountId, String currency, BigDecimal netCash, boolean deposit) {
-    return new ReadPiece(null, activity, accountId, currency, netCash, deposit);
+  private static ReadPiece ok(Activity activity) {
+    return new ReadPiece(null, activity);
   }
 
   private static ReadPiece bad(Error error) {
-    return new ReadPiece(error, null, null, null, null, false);
+    return new ReadPiece(error, null);
   }
 
   private static Error unknownType(String type, String subType, int sourceRow) {
     return new Error(
         "type",
-        fields("type", type, "subType", subType, "row", sourceRow),
+        Fields.of("type", type, "subType", subType, "row", sourceRow),
         "Unknown type " + type + " " + subType + " at row " + sourceRow + ".");
   }
 
   private static Error badCell(int sourceRow, String column) {
     return new Error(
         "cell",
-        fields("row", sourceRow, "column", column),
+        Fields.of("row", sourceRow, "column", column),
         "The " + column + " cell at row " + sourceRow + " is blank or unreadable.");
   }
 
-  private static CsvReader ledger(List<ReadPiece> pieces) {
+  private static CsvReader ledger(List<Activity> activities) {
     boolean deposits = false;
-    for (ReadPiece piece : pieces) {
-      if (piece.deposit()) {
+    for (Activity activity : activities) {
+      if (activity instanceof Deposit) {
         deposits = true;
       }
     }
     String currency = null;
-    BigDecimal running = BigDecimal.ZERO;
+    long running = 0;
     LocalDate day = null;
-    for (ReadPiece piece : pieces) {
-      LocalDate date = piece.activity().date();
+    for (Activity activity : activities) {
+      LocalDate date = activity.date();
       if (day != null && !date.equals(day)) {
         CsvReader below = belowZero(day, running, deposits);
         if (below != null) {
           return below;
         }
       }
-      if (!deposits && piece.activity() instanceof Withdrawal withdrawal) {
+      if (!deposits && activity instanceof Withdrawal withdrawal) {
         return new Error(
             "withdrawal",
-            fields("row", withdrawal.sourceRow()),
+            Fields.of("row", withdrawal.sourceRow()),
             "Withdrawal at row " + withdrawal.sourceRow() + " in a file with no deposits.");
       }
-      if (piece.activity() instanceof Split) {
+      if (activity instanceof Split) {
         day = date;
         continue;
       }
       if (currency == null) {
-        currency = piece.currency();
-      } else if (!piece.currency().equals(currency)) {
+        currency = activity.currency();
+      } else if (!activity.currency().equals(currency)) {
         return new Error(
             "currency",
-            fields("currency", piece.currency(), "row", piece.activity().sourceRow()),
-            "Second currency "
-                + piece.currency()
-                + " at row "
-                + piece.activity().sourceRow()
-                + ".");
+            Fields.of("currency", activity.currency(), "row", activity.sourceRow()),
+            "Second currency " + activity.currency() + " at row " + activity.sourceRow() + ".");
       }
       day = date;
-      running = running.add(piece.netCash());
+      running += activity.cash();
     }
     return belowZero(day, running, deposits);
   }
 
-  private static CsvReader belowZero(LocalDate day, BigDecimal running, boolean deposits) {
-    if (day == null || !deposits || running.signum() >= 0) {
+  private static CsvReader belowZero(LocalDate day, long runningCents, boolean deposits) {
+    if (day == null || !deposits || runningCents >= 0) {
       return null;
     }
     return new Error(
         "cash-below-zero",
-        fields("date", day.toString(), "shortfall", number(running.abs())),
+        Fields.of(
+            "date", day.toString(), "shortfall", number(BigDecimal.valueOf(-runningCents, 2))),
         "Cash is below zero on " + day + ".");
   }
 
@@ -400,7 +352,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
     if (gap.compareTo(tolerance) > 0) {
       return new Error(
           "cash",
-          fields("row", sourceRow, "gap", number(gap)),
+          Fields.of("row", sourceRow, "gap", number(gap)),
           "Cash at row " + sourceRow + " differs by " + gap + ".");
     }
     return null;
@@ -489,38 +441,7 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
   }
 
   private static Error missingColumn(String name) {
-    return new Error("column", fields("column", name), "Missing column " + name + ".");
-  }
-
-  private static Map<String, Object> fields(String key, Object value) {
-    return Map.of(key, value);
-  }
-
-  private static Map<String, Object> fields(
-      String key1, Object value1, String key2, Object value2) {
-    return Map.of(key1, value1, key2, value2);
-  }
-
-  private static Map<String, Object> fields(
-      String key1, Object value1, String key2, Object value2, String key3, Object value3) {
-    return Map.of(key1, value1, key2, value2, key3, value3);
-  }
-
-  private static Map<String, Integer> header(List<String> names) {
-    Map<String, Integer> columns = new HashMap<>();
-    for (int i = 0; i < names.size(); i++) {
-      columns.putIfAbsent(names.get(i).trim(), i);
-    }
-    return columns;
-  }
-
-  /** The trimmed cell, or empty when the row is short or the file has no such column. */
-  private static String cell(Map<String, Integer> columns, List<String> cells, String name) {
-    Integer index = columns.get(name);
-    if (index == null || index >= cells.size()) {
-      return "";
-    }
-    return cells.get(index).trim();
+    return new Error("column", Fields.of("column", name), "Missing column " + name + ".");
   }
 
   private static String emptyAsNull(String text) {
@@ -529,38 +450,6 @@ public sealed interface CsvReader permits CsvReader.Error, CsvReader.Success {
 
   private static long cents(BigDecimal dollars) {
     return dollars.movePointRight(2).longValueExact();
-  }
-
-  private static List<String> readLines(Path activitiesCsv) {
-    try {
-      return Files.readAllLines(activitiesCsv);
-    } catch (IOException ex) {
-      throw new UncheckedIOException(ex);
-    }
-  }
-
-  private static List<String> split(String line) {
-    List<String> cells = new ArrayList<>();
-    StringBuilder current = new StringBuilder();
-    boolean quoted = false;
-    for (int i = 0; i < line.length(); i++) {
-      char c = line.charAt(i);
-      if (c == '"') {
-        if (quoted && i + 1 < line.length() && line.charAt(i + 1) == '"') {
-          current.append('"');
-          i++;
-        } else {
-          quoted = !quoted;
-        }
-      } else if (c == ',' && !quoted) {
-        cells.add(current.toString());
-        current.setLength(0);
-      } else {
-        current.append(c);
-      }
-    }
-    cells.add(current.toString());
-    return cells;
   }
 }
 
@@ -584,14 +473,9 @@ enum RowKind {
   SPLIT
 }
 
-record ReadPiece(
-    CsvReader.Error error,
-    Activity activity,
-    String accountId,
-    String currency,
-    BigDecimal netCash,
-    boolean deposit) {
+/** One row read: its error, or its activity, or neither when the row is skipped. */
+record ReadPiece(CsvReader.Error error, Activity activity) {
 
   /** A zero-cash movement or bonus: read without error, and left out of the run. */
-  static final ReadPiece SKIPPED = new ReadPiece(null, null, null, null, null, false);
+  static final ReadPiece SKIPPED = new ReadPiece(null, null);
 }
