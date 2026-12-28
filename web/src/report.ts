@@ -41,6 +41,7 @@ export type ReadReport = {
 export type FullReport = ReadReport & {
   asOf: string;
   bestPick: string | null;
+  cash: number;
   fund: string;
   headline: number;
   largestDrag: string | null;

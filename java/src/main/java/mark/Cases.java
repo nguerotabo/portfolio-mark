@@ -18,7 +18,9 @@ import mark.analytics.Bridge;
 import mark.analytics.ContributionPaths;
 import mark.analytics.Picks;
 import mark.ledger.Activity;
+import mark.ledger.Buy;
 import mark.ledger.CsvReader;
+import mark.ledger.Deposit;
 import mark.ledger.Fields;
 import mark.ledger.ReportRow;
 
@@ -111,6 +113,7 @@ public final class Cases {
     paths.put("fundOnYourDates", bridge.fundOnYourDates());
     paths.put("benchmark", bridge.benchmark());
     paths.put("account", bridge.account());
+    root.put("cash", cash(run.activities()));
     ObjectNode steps = root.putObject("steps");
     steps.put("whenMoneyArrived", bridge.whenMoneyArrived());
     steps.put("cashAndSales", bridge.cashAndSales());
@@ -122,6 +125,18 @@ public final class Cases {
     root.set("activities", activitiesNode(run.activities()));
     root.set("warnings", warningsNode(withShortfalls(run.warnings(), built.shortfalls())));
     return root;
+  }
+
+  /**
+   * Every row's cash. In a file with no deposits, each purchase brought exactly the cash it spent,
+   * so purchases are left out.
+   */
+  private static long cash(List<Activity> activities) {
+    boolean deposits = activities.stream().anyMatch(Deposit.class::isInstance);
+    return activities.stream()
+        .filter(activity -> deposits || !(activity instanceof Buy))
+        .mapToLong(Activity::cash)
+        .sum();
   }
 
   /** The reader's warnings, then one {@code withdrawal-shortfall} per short path. */
