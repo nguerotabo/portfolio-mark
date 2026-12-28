@@ -10,7 +10,7 @@ This file is the source of truth for scope, architecture, workflow, and the sche
 
 The early Python sketch and `demo.html` have been removed. Do not restore them. Do not treat any fund, including QQC, as a built-in default. Until the week of 18 January, `README.md` only points here.
 
-Ready by 31 January 2027. Interviews are most likely February and March 2027. One person, with agents writing most of the code under Who writes what. About 109 project hours over twelve weeks, plus about 3 hours a week of OOP practice, with one empty buffer week. The work runs the way a team with agents works: pull requests, reviews, and releases.
+Ready by 31 January 2027, for reviews in February and March 2027. One person, with agents writing most of the code under Who writes what. About 109 project hours over twelve weeks, with one empty buffer week. The work runs the way a team with agents works: pull requests, reviews, and releases.
 
 ## What it is
 
@@ -215,7 +215,7 @@ If a week runs short, finish the done line and skip polish. Cut in this order, a
 
 ## Who writes what
 
-You run this project. Agents type most of it. You keep what a reviewer will ask about, plus the code that doubles as practice for the technical round: the rules, the answers, the activity model, the exact arithmetic, the core replay, and the diagnosis of every failure. Reading code teaches less than writing it, and debugging suffers most. The gate and the diagnose-first rule are there to close that gap.
+You run this project. Agents type most of it. You keep what a reviewer will ask about: the rules, the answers, the activity model, the exact arithmetic, the core replay, and the diagnosis of every failure. Reading code teaches less than writing it, and debugging suffers most. The gate and the diagnose-first rule are there to close that gap.
 
 The product rule still holds for you: an agent may explain and propose, and you are the checker. It never computes an expected cent.
 
@@ -235,7 +235,7 @@ An agent writes the rest, and you review all of it: the Gradle project and the f
 
 For your code: sketch, test, struggle, ask.
 
-1. Sketch the classes on paper for 10 minutes, as you would in the technical round.
+1. Sketch the classes on paper for 10 minutes before you write any.
 2. Write the test first. For the replay, that is the fixture's `expected.json`.
 3. Struggle for 30 to 45 minutes with no assistant.
 4. Then ask one narrow question. The agent explains. You still write the code.
@@ -276,20 +276,16 @@ You try each item on your own. If you ask for help during an item, the agent giv
 
 The sentence you can say, if it is true: "I wrote the spec, every expected cent, the activity model, the exact arithmetic, the buys-only replay, and the sale rule. Agents wrote the rest of the Java against signatures and fixtures I gave them, and I read every line. A different model wrote the Python check from the spec alone. Every fixture has to match answers I computed by hand, and the two engines have to agree on thousands of generated ledgers. Every change went through a reviewed pull request, and no code merged with CI red."
 
-## OOP practice
-
-This is not project work. Its plan, its notes, and its code stay outside this repository. It takes about 3 hours a week, more in the three weeks before the round.
-
 ## Weeks
 
-Do the week from the top. The week is done only when its done line is true. Build weeks end with the gate. The hours are yours. They include the gate and about 45 minutes of pull requests, reviews, and the status note, and they leave out OOP practice.
+Do the week from the top. The week is done only when its done line is true. Build weeks end with the gate. The hours are yours. They include the gate and about 45 minutes of pull requests, reviews, and the status note.
 
 ### 9–15 November — the spec
 
-Write `spec/ANALYTICS.md` from the domain rules, in your own words. No application code. About 14 hours, plus the OOP baseline.
+Write `spec/ANALYTICS.md` from the domain rules, in your own words. No application code. About 14 hours.
 
 1. Create `demo/` and `docs/`. Git ignores empty folders, so start each new folder with a one-line README. `exports/` is already gitignored; add it to `.cursorignore` too. Keep the real CSV there.
-2. Decide whether the repository is public. A reviewer can open a public one from your résumé, and the private-data rules already keep your real history out of it. Protect `main`, so changes land only through pull requests. Checks says which GitHub plan that needs. An agent adds the pull request template to `.github/`, with the parts listed in Pull requests.
+2. Decide whether the repository is public. Anyone with the link can open a public one, and the private-data rules already keep your real history out of it. Protect `main`, so changes land only through pull requests. Checks says which GitHub plan that needs. An agent adds the pull request template to `.github/`, with the parts listed in Pull requests.
 3. Open the spec with one paragraph: Portfolio Mark reads a case (an activities file, a price file, a distributions file, and `run.json` with a fund and an as-of date) and answers the bridge and the pick impacts. Replacement replay and an assistant are out of this version.
 4. Write the inputs, the case format, the normalized row, and the reading rules.
 5. Write the money rules: exact fractions, what a lot's value includes, half to even once per lot per path, and every total a sum of cents.
@@ -352,7 +348,7 @@ Stop. Nobody writes the replay this week. A reader that invents a share count fo
 
 ### 30 November – 6 December — buys-only replay
 
-The fund replay matches `buys-only` and produces the benchmark and the pick impacts. You write all of it by hand. It is the technical round's transaction problem, with exact money. About 13 hours.
+The fund replay matches `buys-only` and produces the benchmark and the pick impacts. You write all of it by hand. About 13 hours.
 
 1. In `mark.analytics`, write one function. Inputs: activities, prices, distributions, the fund, and the as-of date. Outputs: your account, the benchmark, and the pick impacts. Buys only for now.
 2. Keep every value exact with a small `Rational` record over `BigInteger`. Round only through one method that rounds half to even to whole cents. Do no path math in `BigDecimal`: a fixed precision can land a hair off an exact half cent and round the wrong way.
