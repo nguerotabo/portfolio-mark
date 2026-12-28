@@ -92,6 +92,26 @@ def test_report_cash_counts_buys_only_with_deposits(tmp_path: Path) -> None:
     assert set(read(tmp_path, sale)) == {"error"}
 
 
+def test_held_fund_is_paid_only_by_its_dividend_row(tmp_path: Path) -> None:
+    buy = "2026-06-01,,,DEMO,,Trade,BUY,,,FUND,,CAD,20,50,0,-1000"
+    dividend = "2026-06-17,,,DEMO,,Dividend,-,,,FUND,,CAD,10.0000,,,10"
+    (tmp_path / "run.json").write_text('{"asOf": "2026-06-19", "fund": "FUND"}', encoding="utf-8")
+    (tmp_path / "prices.csv").write_text(
+        "symbol,date,close\nFUND,2026-06-01,50\nFUND,2026-06-19,55\n", encoding="utf-8"
+    )
+    (tmp_path / "distributions.csv").write_text(
+        "symbol,ex_date,amount_per_share\nFUND,2026-06-15,0.50\n", encoding="utf-8"
+    )
+    pending = read(tmp_path, buy)
+    paid = read(tmp_path, buy, dividend)
+    pick = paid["picks"][0]
+    assert pending["paths"]["account"] < pending["paths"]["benchmark"]
+    assert pending["picks"][0]["impact"] == -pick["dividends"]
+    assert paid["paths"]["account"] == paid["paths"]["benchmark"]
+    assert pick["lots"][0]["account"] + pick["dividends"] == pick["lots"][0]["fund"]
+    assert pick["impact"] == 0
+
+
 def test_cash_alone_says_which_way_money_went_and_zero_cash_is_skipped(tmp_path: Path) -> None:
     report = read(
         tmp_path,

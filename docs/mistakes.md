@@ -2,15 +2,15 @@
 
 One short postmortem per surprise: what happened, how it was caught, the root cause, and what now prevents it. The question is what let it through, not who.
 
-## A held fund's distribution counted twice (open)
+## A held fund's distribution counted twice
 
-**What happened.** When your account holds the comparison fund, the spec pays those shares the fund's distribution from `distributions.csv`, and it also adds the CSV's dividend rows to your account. A real export records that distribution as a dividend row, so the account gets it twice. The `self-holding` case plus the $10 dividend row its 20 shares would really get reports your account at $1,120 instead of the spec's $1,110, and the headline and the fund's pick each show $10 of skill that is not there.
+**What happened.** When your account held the comparison fund, the spec paid those shares the fund's distribution from `distributions.csv`, and it also added the CSV's dividend rows to your account. A real export records that distribution as a dividend row, so the account got it twice. The `self-holding` case plus the $10 dividend row its 20 shares would really get reported your account at $1,120 instead of the spec's $1,110, and the headline and the fund's pick each showed $10 of skill that was not there.
 
 **How it was caught.** A project review added that dividend row to the `self-holding` input and ran both engines.
 
-**Root cause.** The `self-holding` fixture has no dividend row, so the rule was written and checked against a file no broker produces. Both engines follow the spec, and every invariant still holds, so neither compare nor the generator can see it.
+**Root cause.** The `self-holding` fixture had no dividend row, so the rule was written and checked against a file no broker produces. Both engines followed the spec, and every invariant still held, so neither compare nor the generator could see it.
 
-**What would prevent it.** A rule that your account is paid what its CSV says, the fund included, and that `distributions.csv` pays only the fund paths. Then `self-holding` gets its dividend row, and its cents are recomputed by hand. Not changed yet.
+**What prevents it now.** The spec says `distributions.csv` never pays your account: a held fund's dividend rows are what it was paid, as for any symbol, so `account` is its shares at the as-of close plus `cash`, apart from each lot's cent rounding. `self-holding` now holds the broker's dividend row, its cents were recomputed by hand before either engine changed, and it pins `cash`. A Python test checks the held fund before its dividend row arrives, when the impact is minus the distribution, and after, when it is zero.
 
 ## Prices in another currency than the account
 
