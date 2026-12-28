@@ -12,7 +12,10 @@ export async function runJava(
   caseFolder: string,
 ): Promise<Failure | { report: Report }> {
   if (!existsSync(jar)) {
-    return { problem: "No jar. Run ./gradlew jar in java/ first." };
+    return {
+      problem: "No jar. Run ./gradlew jar in java/ first.",
+      unavailable: true,
+    };
   }
   const java = process.env.JAVA_HOME
     ? path.join(process.env.JAVA_HOME, "bin", "java")
@@ -21,6 +24,7 @@ export async function runJava(
   if (run === null) {
     return {
       problem: "Java is not installed. Install JDK 21, or set JAVA_HOME.",
+      unavailable: true,
     };
   }
   if (run.code !== 0) {
