@@ -278,32 +278,7 @@ The sentence you can say, if it is true: "I wrote the spec, every expected cent,
 
 ## OOP practice
 
-This is not project work, and practice code stays out of this repository. It is here because it shares the weeks, and because the technical round comes first: the project review only happens if you pass it.
-
-What candidates reported in 2025 and 2026. Confirm it with your recruiter.
-
-- One hour with one interviewer, in your language of choice. Yours is Java.
-- A shared editor, CoderPad in two reports. Two autumn 2026 reports say an AI agent was allowed in the round.
-- Object-oriented. You explain why you chose each design.
-- One problem that grows: a new requirement arrives partway through.
-- A 2025 intern question: given a list of stock transactions, return the cash left and the shares of each stock. Then the transactions arrive one at a time. Then a question about rounding.
-
-Ask the recruiter four things: whether an agent is allowed, and which one; whether you can run code and tests; whether the problem grows in levels; and how much of the review's 30 minutes is your presentation.
-
-1. In the week of 9 November, do the transaction problem cold, in Java, with a 60-minute timer. That is your baseline.
-2. Then two timed problems a week. Spend the first 10 minutes designing the classes yourself, out loud. If the round allows an agent, do one of the two with an agent and one without. With an agent, write the class outline first, ask for one small piece at a time, and read every line before you run it.
-3. After each problem, spend 20 minutes on what was slow and what would have extended better. Keep that log outside this repository.
-4. If the baseline went well, with three levels done in 45 minutes and a reason for every class, do one problem a week until February.
-5. In an exam week, do one problem.
-6. In the three weeks before the round, do three mock interviews with a person who adds a requirement at minute 35.
-
-The order: the transaction problem and its follow-ups. A list of bank operations: deposit, withdraw, transfer, and a history, then scheduled payments, then an overdraft rule. A robot on a grid: turn and move commands, then obstacles, then charging. An order book that matches at the best price, then partial fills, then cancels. Then a vending machine, a parking lot, an LRU cache, and a library checkout.
-
-Know these cold in Java: records, enums, sealed interfaces, interfaces versus abstract classes, `equals` and `hashCode`, `Map`, `TreeMap`, `Deque`, exceptions, and `BigDecimal` with a `RoundingMode`. The rounding answer: a `double` cannot hold 0.1 exactly. A `BigDecimal` holds any terminating decimal exactly, but dividing needs a rounding mode, because 1/3 never terminates. A rational type never rounds until you ask. In the round, whole cents in a `long`, or `BigDecimal` with an explicit `RoundingMode`, is the right tool. `Rational` is for this project's exact half cents.
-
-Your week-3 and week-4 code is the transaction problem with exact money. Treat it as practice.
-
-About 3 hours a week, more in the three weeks before the round.
+This is not project work. Its plan, its notes, and its code stay outside this repository. It takes about 3 hours a week, more in the three weeks before the round.
 
 ## Weeks
 

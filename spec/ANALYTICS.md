@@ -32,7 +32,7 @@ The as-of date is never earlier than the last activity. The fund is a symbol the
 
 # Normalized row
 
-The normalized row is date, time, type, symbol, currency, quantity, unit price, cash, and the source row number. Cash is `net_cash_amount` in signed whole cents. A buy is negative. `net_cash_amount` must be multipled by 100 to convert it from dollars to cents for precision.  Symbol is empty on a pure cash row. A deposit, a withdrawal, and a symbol-less interest, tax, or fee row are pure cash rows. A dividend that names a symbol is not one. The reading rules decide which of those rows is a deposit, a withdrawal, interest, tax, or a fee. The source row is the CSV line number. The header is line 1, so the first activity is line 2.
+The normalized row is date, time, type, symbol, currency, quantity, unit price, cash, and the source row number. Cash is `net_cash_amount` in signed whole cents. A buy is negative. `net_cash_amount` is in dollars, so it is multiplied by 100 to give cents. Symbol is empty on a pure cash row. A deposit, a withdrawal, and a symbol-less interest, tax, or fee row are pure cash rows. A dividend that names a symbol is not one. The reading rules decide which of those rows is a deposit, a withdrawal, interest, tax, or a fee. The source row is the CSV line number. The header is line 1, so the first activity is line 2.
 
 On a `MoneyMovement` row and a `BonusPayment` row the quantity column is not a share count. The share count is zero. Cash is `net_cash_amount`.
 
@@ -78,9 +78,9 @@ Every number is parsed from its text into an exact value. `185.8904` never passe
 
 The trade date is `effective_date`. Ignore `settlement_date`. Ignore an executed-at phrase in the description.
 
-Sort by `effective_date`, then `effective_time`. A row with no time sorts before the timed rows on its date. Rows with the same timestamp keep file order. Lots are not merged. An empty time is placed on at the top of the of the rows (sorted by `effective_date`)
+Sort by `effective_date`, then `effective_time`. A row with no time sorts before the timed rows on its date. Rows with the same timestamp keep file order. Lots are not merged.
 
-Cash is always `net_cash_amount`. It is what moved, so it is never recomputed. On a trade, the share count is the size of the quantity. A sale whose quantity is printed as `-1` is stored and replayed as `1`. The cash column keeps its own sign. In the case of a `Trade` plus `BUY`, the buy's cash is (shares times price plus commission) * negative, and a sale's cash should equal shares times price minus commission. Quantities and prices both print to four decimals, so the tolerance is `0.00005 × price` plus `0.00005 × shares` plus half a cent. The tolerance and the gap are both in dollars, the CSV's unit, before `net_cash_amount` is multiplied by 100. The gap is the absolute difference between `net_cash_amount` and the expected cash. Half a cent in that sum is `$0.005`. Every trade in the real export falls inside that tolerance, and the worst gap is under half a cent. Outside the tolerance, the run refuses.
+Cash is always `net_cash_amount`. It is what moved, so it is never recomputed. On a trade, the share count is the size of the quantity. A sale whose quantity is printed as `-1` is stored and replayed as `1`. The cash column keeps its own sign. A buy's cash should equal minus the sum of shares times price and the commission, and a sale's cash should equal shares times price minus the commission. Quantities and prices both print to four decimals, so the tolerance is `0.00005 × price` plus `0.00005 × shares` plus half a cent. The tolerance and the gap are both in dollars, the CSV's unit, before `net_cash_amount` is multiplied by 100. The gap is the absolute difference between `net_cash_amount` and the expected cash. Half a cent in that sum is `$0.005`. Every trade in the real export falls inside that tolerance, and the worst gap is under half a cent. Outside the tolerance, the run refuses.
 
 When the file has deposits, your cash, the running sum of `net_cash_amount`, must be zero or more at the end of every day. Below zero means the file is missing an earlier deposit or transfer, and the run refuses. A withdrawal counts in that sum like any other row, so a withdrawal of money the file never deposited refuses here. The real export's whole file does this on one day. The slice in `exports/activities-slice.csv` stops before that day, and that slice is the real export's later run. This is a note about that one file. A run reads the case folder it was given.
 
@@ -94,7 +94,7 @@ Every total, step, and impact is a sum of those cents plus cash that was already
 
 # Dates and prices
 
-A fund purchase or sale uses the fund's close that day, or the next close within 7 days (a close on the 7th day counts). A close on the 8th day is marked as a `missing-close` refusal. A deposit on Sunday 14 June 2026 buys at the Monday 15 June close. If that next close falls after the as-of date, the trade uses the valuation close instead, so the money neither gains nor loses. A stock still held uses the close on the as-of date, or the last close in the 7 days before it. A valuation close is never taken from a day after the as-of date. 
+A fund purchase or sale uses the fund's close that day, or the next close within 7 days (a close on the 7th day counts). A close on the 8th day is marked as a `missing-close` refusal. A deposit on Sunday 14 June 2026 buys at the Monday 15 June close. If that next close falls after the as-of date, the trade uses the valuation close instead, so the money neither gains nor loses. A stock still held uses the close on the as-of date, or the last close in the 7 days before it. A valuation close is never taken from a day after the as-of date.
 
 Valuation uses the close on the as-of date, or the last close in the 7 days before it. The as-of date is an input.
 
@@ -143,7 +143,7 @@ Neither contribution path sells because a stock was sold. They sell only for a w
 
 Each purchase is its own lot on your path and its own fund lot on the benchmark.
 
-Your path and your account are the same path: what happened. A symbol's real path is that symbol's lots and dividends inside your account. 
+Your path and your account are the same path: what happened. A symbol's real path is that symbol's lots and dividends inside your account.
 
 Every path starts with no cash, and a contribution adds its cash on its date. With no deposits, each purchase is its own contribution, so it brings exactly the cash it spends, even when an earlier sale's proceeds could have paid for it. A path's value is its lots' cents plus its cash outside any lot: the contributions, minus what its purchases spent, minus the withdrawals, plus interest, tax, and fees, plus, on your account, the dividends. Sale proceeds stay inside the lot that sold, so they are never counted twice. That is why the cash outside any lot can go below zero when proceeds pay for a later purchase or a withdrawal, while your cash in the refusal rule above cannot.
 
@@ -252,7 +252,7 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 
 `gap` and `shortfall` are dollars, the CSV's unit, kept exact. A whole number of dollars is an integer. Anything else is a string holding the exact decimal with no trailing zeros, for example `"0.25"`, so the refusal is still a report.
 
-## Warnings 
+## Warnings
 
 `warnings` is an array. Each warning has `code`, `fields`, and `message`. A warning does not stop the run.
 
@@ -282,7 +282,7 @@ Money fields are integer cents. Quantities and prices are strings, never JSON nu
 
 `activities` is an array of normalized rows: `date`, `time` (`HH:MM:SS` or `null`), `type`, `symbol` (string or `null`), `currency`, `quantity` (string or `null`), `unitPrice` (string or `null`), `cash` (integer cents), and `sourceRow` (integer).
 
-the following are the `type` options. `buy` for a buy, `sale` for a sale, `deposit` for a deposit, `withdrawal` for a withdrawal, `dividend` for a dividend or a return of capital, `interest` for interest, `tax` for tax, `fee` for a fee or a refund, and `split` for a split row. A split row's quantity keeps its sign, its currency is as printed, often empty, and its cash is 0. Every `MoneyMovement` or `BonusPayment` deposit is `deposit`, and every `MoneyMovement` or `BonusPayment` withdrawal is `withdrawal`; its source row says which kind it was.
+`type` is `buy` for a buy, `sale` for a sale, `deposit` for a deposit, `withdrawal` for a withdrawal, `dividend` for a dividend or a return of capital, `interest` for interest, `tax` for tax, `fee` for a fee or a refund, and `split` for a split row. A split row's quantity keeps its sign, its currency is as printed, often empty, and its cash is 0. Every `MoneyMovement` or `BonusPayment` deposit is `deposit`, and every `MoneyMovement` or `BonusPayment` withdrawal is `withdrawal`; its source row says which kind it was.
 
 `warnings` is an array. Each warning has `code`, `fields`, and `message`. A warning does not stop the run.
 
