@@ -26,6 +26,25 @@ def read(tmp_path: Path, *rows: str, header: str = HEADER) -> dict:
     return run_case(str(tmp_path))
 
 
+def test_mixed_line_endings_keep_source_rows(tmp_path: Path) -> None:
+    text = (
+        f"{HEADER}\r\n"
+        "2026-06-01,,,DEMO,,Interest,-,Café\vCorp\u2028Ltd,,,,CAD,,,,1\r"
+        "2026-06-02,,,DEMO,,Interest,-,,,,,CAD,,,,1\n"
+        "2026-06-03,,,DEMO,,Interest,-,,,,,CAD,,,,1"
+    )
+    (tmp_path / "activities.csv").write_bytes(text.encode("utf-8"))
+    report = run_case(str(tmp_path))
+    assert [row["sourceRow"] for row in report["activities"]] == [2, 3, 4]
+
+
+def test_encoding_refuses_before_missing_columns(tmp_path: Path) -> None:
+    (tmp_path / "activities.csv").write_bytes(b"name\r\nfirst\rCaf\xe9\nlast")
+    error = run_case(str(tmp_path))["error"]
+    assert error["code"] == "encoding"
+    assert error["fields"] == {"row": 3}
+
+
 @pytest.mark.parametrize(
     ("column", "row", "header"),
     [
