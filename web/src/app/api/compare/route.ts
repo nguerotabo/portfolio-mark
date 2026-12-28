@@ -1,6 +1,12 @@
 import type { Compared, Failure } from "../../../api";
 import { isFull, isRefusal } from "../../../report";
-import { caseFolder, clearRun, writeRun } from "../../../server/cases";
+import {
+  caseFolder,
+  clearRun,
+  readUpload,
+  writeRun,
+} from "../../../server/cases";
+import { committed, copyDemoPrices } from "../../../server/demo";
 import { runJava } from "../../../server/java";
 import { downloadPrices } from "../../../server/prices";
 import { saveReport, withFallback } from "../../../server/saved";
@@ -18,8 +24,9 @@ type Body = {
 
 /**
  * Downloads closes for an upload's symbols and the chosen fund, writes run.json, and returns
- * Java's report. Java makes every refusal. A full report is saved, and shown only when Java
- * cannot run.
+ * Java's report. The demo history copies demo/'s committed closes instead, when they cover the
+ * fund through the as-of date. Java makes every refusal. A full report is saved, and shown only
+ * when Java cannot start.
  */
 export async function POST(request: Request): Promise<Response> {
   const body = (await request.json().catch(() => null)) as Body | null;
@@ -84,12 +91,11 @@ export async function POST(request: Request): Promise<Response> {
     }
   }
   symbols.add(fund);
-  const download = await downloadPrices(
-    folder,
-    [...symbols],
-    activities[0].date,
-    asOf,
-  );
+  const cover = (await readUpload(folder)).demo ? await committed() : null;
+  const download =
+    cover !== null && cover.funds.includes(fund) && asOf <= cover.through
+      ? await copyDemoPrices(folder, [...symbols])
+      : await downloadPrices(folder, [...symbols], activities[0].date, asOf);
   if ("problem" in download) {
     await clearRun(folder);
     return failed(download, 502);
