@@ -29,19 +29,23 @@ class History:
 
 
 class Ticker:
-    def __init__(self, rows: list[tuple[dt.date, float]]) -> None:
+    def __init__(self, rows: list[tuple[dt.date, float]], currency: str) -> None:
         self._rows = rows
+        self.history_metadata = {"currency": currency}
 
     def history(self, **_kwargs: object) -> History:
         return History(self._rows)
 
 
 class Yahoo:
+    """A Toronto listing is in CAD and any other in USD, as on Yahoo Finance."""
+
     def __init__(self, by_ticker: dict[str, list[tuple[dt.date, float]]]) -> None:
         self._by_ticker = by_ticker
 
     def Ticker(self, ticker: str) -> Ticker:
-        return Ticker(self._by_ticker.get(ticker, []))
+        currency = "CAD" if ticker.endswith(".TO") else "USD"
+        return Ticker(self._by_ticker.get(ticker, []), currency)
 
 
 def test_a_listing_that_starts_later_loses() -> None:
@@ -51,7 +55,7 @@ def test_a_listing_that_starts_later_loses() -> None:
             "MSTZ": [(dt.date(2024, 12, 2), 1.44)],
         }
     )
-    ticker, _history = fetch.first_with_rows(
+    ticker, _history, _currencies = fetch.first_with_rows(
         yahoo,
         ["MSTZ.TO", "MSTZ"],
         dt.date(2024, 11, 22),
@@ -68,7 +72,7 @@ def test_toronto_listing_that_covers_the_first_activity_wins() -> None:
             "VFV": [(dt.date(2024, 12, 2), 50.0)],
         }
     )
-    ticker, _history = fetch.first_with_rows(
+    ticker, _history, _currencies = fetch.first_with_rows(
         yahoo,
         ["VFV.TO", "VFV"],
         dt.date(2024, 11, 22),
@@ -87,9 +91,11 @@ def test_a_close_on_the_seventh_day_counts_and_the_eighth_does_not() -> None:
             "A": [(anchor, 2.0)],
         }
     )
-    kept, _history = fetch.first_with_rows(on_time, ["A.TO", "A"], anchor, anchor, anchor)
+    kept, _history, _currencies = fetch.first_with_rows(
+        on_time, ["A.TO", "A"], anchor, anchor, anchor
+    )
     assert kept == "A.TO"
-    kept, _history = fetch.first_with_rows(late, ["A.TO", "A"], anchor, anchor, anchor)
+    kept, _history, _currencies = fetch.first_with_rows(late, ["A.TO", "A"], anchor, anchor, anchor)
     assert kept == "A"
 
 
@@ -101,8 +107,49 @@ def test_a_blank_close_does_not_cover() -> None:
             "A": [(anchor, 2.0)],
         }
     )
-    ticker, _history = fetch.first_with_rows(yahoo, ["A.TO", "A"], anchor, anchor, anchor)
+    ticker, _history, _currencies = fetch.first_with_rows(
+        yahoo, ["A.TO", "A"], anchor, anchor, anchor
+    )
     assert ticker == "A"
+
+
+def test_a_listing_in_another_currency_is_skipped() -> None:
+    day = dt.date(2024, 12, 2)
+    yahoo = Yahoo({"RY.TO": [(day, 150.0)], "RY": [(day, 110.0)]})
+    usd, _history, currencies = fetch.first_with_rows(yahoo, ["RY.TO", "RY"], day, day, day, "USD")
+    assert usd == "RY"
+    assert currencies == {"RY.TO": "CAD", "RY": "USD"}
+    cad, _history, _currencies = fetch.first_with_rows(yahoo, ["RY.TO", "RY"], day, day, day, "CAD")
+    assert cad == "RY.TO"
+
+
+def test_a_fund_that_only_trades_in_another_currency_stops_the_download() -> None:
+    day = dt.date(2024, 12, 2)
+    yahoo = Yahoo({"SPY": [(day, 600.0)]})
+    ticker, _history, currencies = fetch.first_with_rows(
+        yahoo, ["SPY.TO", "SPY"], day, day, day, "CAD"
+    )
+    assert ticker is None
+    problem = fetch.other_currency("SPY", "CAD", currencies)
+    assert problem is not None
+    assert "SPY in USD" in problem
+    assert fetch.other_currency("SPY", "CAD", {}) is None
+    assert fetch.other_currency("XEQT", "CAD", {"XEQT.TO": "CAD"}) is None
+
+
+def test_the_currency_is_the_chosen_accounts_and_a_split_row_does_not_set_it(
+    tmp_path: Path,
+) -> None:
+    activities = tmp_path / "activities.csv"
+    activities.write_text(
+        "\ufeffeffective_date,account_id,activity_type,symbol,currency\n"
+        "2024-12-02,OTHER,Trade,RY,USD\n"
+        "2024-12-03,DEMO,CorporateAction,RY,USD\n"
+        "2024-12-04,DEMO,Trade,RY,CAD\n",
+        encoding="utf-8",
+    )
+    assert fetch.account_currency(activities, "DEMO") == "CAD"
+    assert fetch.account_currency(activities, None) == "USD"
 
 
 def test_a_close_before_the_anchor_does_not_cover() -> None:
@@ -113,7 +160,7 @@ def test_a_close_before_the_anchor_does_not_cover() -> None:
 
 def test_without_an_anchor_the_first_ticker_with_any_row_wins() -> None:
     yahoo = Yahoo({"A.TO": [(dt.date(2026, 2, 5), 1.0)], "A": [(dt.date(2024, 12, 2), 2.0)]})
-    ticker, _history = fetch.first_with_rows(
+    ticker, _history, _currencies = fetch.first_with_rows(
         yahoo, ["A.TO", "A"], dt.date(2024, 11, 22), dt.date(2026, 12, 7)
     )
     assert ticker == "A.TO"

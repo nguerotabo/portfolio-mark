@@ -290,8 +290,9 @@ export default function Page() {
                   <span className="small muted">
                     The fund to measure your picks against, for example XEQT
                     (stocks worldwide), XIU (60 of Canada&apos;s largest
-                    companies), or VFV (the S&amp;P 500). A Canadian listing
-                    works without .TO.
+                    companies), or VFV (the S&amp;P 500). It has to trade in
+                    your account&apos;s currency. A Canadian listing works
+                    without .TO.
                   </span>
                 </label>
                 <label className="field">

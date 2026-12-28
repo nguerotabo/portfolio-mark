@@ -32,9 +32,13 @@ export type Ticker = {
   ticker: string | null;
 };
 
-/** What scripts/fetch-prices wrote into the case. A null ticker returned no rows. A report saved before splits has no `splits`. */
+/**
+ * What scripts/fetch-prices wrote into the case. A null ticker returned no rows in the activities' currency.
+ * A report saved before splits has no `splits`, and one saved before currencies has no `currency`.
+ */
 export type Prices = {
   closes: number;
+  currency?: string | null;
   distributions: number;
   downloaded: string;
   source: string;
