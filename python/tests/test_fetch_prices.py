@@ -67,39 +67,39 @@ class Yahoo:
 def test_a_listing_that_starts_later_loses() -> None:
     yahoo = Yahoo(
         {
-            "MSTZ.TO": [(dt.date(2026, 2, 5), 21.64)],
-            "MSTZ": [(dt.date(2024, 12, 2), 1.44)],
+            "XYZ.TO": [(dt.date(2026, 2, 5), 20.0)],
+            "XYZ": [(dt.date(2023, 3, 6), 1.5)],
         }
     )
     ticker, _history, _currencies = fetch.first_with_rows(
         yahoo,
-        ["MSTZ.TO", "MSTZ"],
-        dt.date(2024, 11, 22),
+        ["XYZ.TO", "XYZ"],
+        dt.date(2023, 2, 24),
         dt.date(2026, 12, 7),
-        dt.date(2024, 12, 2),
+        dt.date(2023, 3, 6),
     )
-    assert ticker == "MSTZ"
+    assert ticker == "XYZ"
 
 
 def test_toronto_listing_that_covers_the_first_activity_wins() -> None:
     yahoo = Yahoo(
         {
-            "VFV.TO": [(dt.date(2024, 12, 2), 100.0)],
-            "VFV": [(dt.date(2024, 12, 2), 50.0)],
+            "VFV.TO": [(dt.date(2023, 3, 6), 100.0)],
+            "VFV": [(dt.date(2023, 3, 6), 50.0)],
         }
     )
     ticker, _history, _currencies = fetch.first_with_rows(
         yahoo,
         ["VFV.TO", "VFV"],
-        dt.date(2024, 11, 22),
+        dt.date(2023, 2, 24),
         dt.date(2026, 12, 7),
-        dt.date(2024, 12, 2),
+        dt.date(2023, 3, 6),
     )
     assert ticker == "VFV.TO"
 
 
 def test_a_close_on_the_seventh_day_counts_and_the_eighth_does_not() -> None:
-    anchor = dt.date(2024, 12, 2)
+    anchor = dt.date(2023, 3, 6)
     on_time = Yahoo({"A.TO": [(anchor + dt.timedelta(days=7), 1.0)]})
     late = Yahoo(
         {
@@ -116,7 +116,7 @@ def test_a_close_on_the_seventh_day_counts_and_the_eighth_does_not() -> None:
 
 
 def test_a_blank_close_does_not_cover() -> None:
-    anchor = dt.date(2024, 12, 2)
+    anchor = dt.date(2023, 3, 6)
     yahoo = Yahoo(
         {
             "A.TO": [(anchor, float("nan")), (anchor + dt.timedelta(days=8), 1.0)],
@@ -130,7 +130,7 @@ def test_a_blank_close_does_not_cover() -> None:
 
 
 def test_a_listing_in_another_currency_is_skipped() -> None:
-    day = dt.date(2024, 12, 2)
+    day = dt.date(2023, 3, 6)
     yahoo = Yahoo({"RY.TO": [(day, 150.0)], "RY": [(day, 110.0)]})
     usd, _history, currencies = fetch.first_with_rows(yahoo, ["RY.TO", "RY"], day, day, day, "USD")
     assert usd == "RY"
@@ -140,7 +140,7 @@ def test_a_listing_in_another_currency_is_skipped() -> None:
 
 
 def test_a_fund_that_only_trades_in_another_currency_stops_the_download() -> None:
-    day = dt.date(2024, 12, 2)
+    day = dt.date(2023, 3, 6)
     yahoo = Yahoo({"SPY": [(day, 600.0)]})
     ticker, _history, currencies = fetch.first_with_rows(
         yahoo, ["SPY.TO", "SPY"], day, day, day, "CAD"
@@ -154,7 +154,7 @@ def test_a_fund_that_only_trades_in_another_currency_stops_the_download() -> Non
 
 
 def test_a_held_stock_that_only_trades_in_another_currency_keeps_that_listing() -> None:
-    day = dt.date(2024, 12, 2)
+    day = dt.date(2023, 3, 6)
     yahoo = Yahoo({"USST": [(day, 11.0)]})
     kept, _history, currencies = fetch.first_with_rows(
         yahoo, ["USST.TO", "USST"], day, day, day, "CAD", convert=True
@@ -168,7 +168,7 @@ def test_a_held_stock_that_only_trades_in_another_currency_keeps_that_listing() 
 
 
 def test_converting_still_prefers_a_listing_in_the_activities_currency_that_covers() -> None:
-    day = dt.date(2024, 12, 2)
+    day = dt.date(2023, 3, 6)
     both = Yahoo({"BOTH.TO": [(day, 150.0)], "BOTH": [(day, 110.0)]})
     kept, _history, _currencies = fetch.first_with_rows(
         both, ["BOTH.TO", "BOTH"], day, day, day, "CAD", convert=True
@@ -280,9 +280,9 @@ def test_the_currency_is_the_chosen_accounts_and_a_split_row_does_not_set_it(
     activities = tmp_path / "activities.csv"
     activities.write_text(
         "\ufeffeffective_date,account_id,activity_type,symbol,currency\n"
-        "2024-12-02,OTHER,Trade,RY,USD\n"
-        "2024-12-03,DEMO,CorporateAction,RY,USD\n"
-        "2024-12-04,DEMO,Trade,RY,CAD\n",
+        "2023-03-06,OTHER,Trade,RY,USD\n"
+        "2023-03-07,DEMO,CorporateAction,RY,USD\n"
+        "2023-03-08,DEMO,Trade,RY,CAD\n",
         encoding="utf-8",
     )
     assert fetch.account_currency(activities, "DEMO") == "CAD"
@@ -290,15 +290,15 @@ def test_the_currency_is_the_chosen_accounts_and_a_split_row_does_not_set_it(
 
 
 def test_a_close_before_the_anchor_does_not_cover() -> None:
-    anchor = dt.date(2024, 12, 2)
+    anchor = dt.date(2023, 3, 6)
     assert fetch.covers([anchor - dt.timedelta(days=1)], anchor) is False
     assert fetch.covers([anchor], anchor) is True
 
 
 def test_without_an_anchor_the_first_ticker_with_any_row_wins() -> None:
-    yahoo = Yahoo({"A.TO": [(dt.date(2026, 2, 5), 1.0)], "A": [(dt.date(2024, 12, 2), 2.0)]})
+    yahoo = Yahoo({"A.TO": [(dt.date(2026, 2, 5), 1.0)], "A": [(dt.date(2023, 3, 6), 2.0)]})
     ticker, _history, _currencies = fetch.first_with_rows(
-        yahoo, ["A.TO", "A"], dt.date(2024, 11, 22), dt.date(2026, 12, 7)
+        yahoo, ["A.TO", "A"], dt.date(2023, 2, 24), dt.date(2026, 12, 7)
     )
     assert ticker == "A.TO"
 
@@ -307,38 +307,38 @@ def test_first_activity_is_the_earliest_row_for_the_chosen_account(tmp_path: Pat
     activities = tmp_path / "activities.csv"
     activities.write_text(
         "\ufeffeffective_date,account_id,symbol,description\n"
-        "2024-12-16,DEMO,MSTZ,split\n"
-        '2024-12-02,DEMO,MSTZ,"Bought, then held"\n'
-        "2020-01-01,OTHER,MSTZ,other account\n"
-        "2024-11-22,DEMO,,deposit\n"
+        "2023-03-20,DEMO,XYZ,split\n"
+        '2023-03-06,DEMO,XYZ,"Bought, then held"\n'
+        "2020-01-01,OTHER,XYZ,other account\n"
+        "2023-02-24,DEMO,,deposit\n"
         "As of 2026-12-08\n",
         encoding="utf-8",
     )
-    assert fetch.first_activity_dates(activities, "DEMO") == {"MSTZ": dt.date(2024, 12, 2)}
+    assert fetch.first_activity_dates(activities, "DEMO") == {"XYZ": dt.date(2023, 3, 6)}
 
 
 def test_an_older_export_uses_transaction_date(tmp_path: Path) -> None:
     activities = tmp_path / "activities.csv"
     activities.write_text(
-        "transaction_date,account_id,symbol\n2024-12-02,DEMO,MSTZ\n",
+        "transaction_date,account_id,symbol\n2023-03-06,DEMO,XYZ\n",
         encoding="utf-8",
     )
-    assert fetch.first_activity_dates(activities, None) == {"MSTZ": dt.date(2024, 12, 2)}
+    assert fetch.first_activity_dates(activities, None) == {"XYZ": dt.date(2023, 3, 6)}
 
 
 def test_the_fund_uses_the_file_start_even_when_it_is_held(tmp_path: Path) -> None:
     (tmp_path / "activities.csv").write_text(
         "effective_date,account_id,symbol\n"
-        "2024-11-22,DEMO,\n"
+        "2023-02-24,DEMO,\n"
         "2025-06-01,DEMO,VFV\n"
-        "2024-12-02,DEMO,MSTZ\n",
+        "2023-03-06,DEMO,XYZ\n",
         encoding="utf-8",
     )
     (tmp_path / "run.json").write_text(json.dumps({"asOf": "2026-12-07", "fund": "VFV"}) + "\n")
     (tmp_path / "account.json").write_text(json.dumps({"account": "DEMO"}) + "\n")
-    anchors = fetch.upload_anchors(tmp_path, dt.date(2024, 11, 22), ["MSTZ", "VFV", "XEQT"])
+    anchors = fetch.upload_anchors(tmp_path, dt.date(2023, 2, 24), ["XYZ", "VFV", "XEQT"])
     assert anchors == {
-        "MSTZ": dt.date(2024, 12, 2),
-        "VFV": dt.date(2024, 11, 22),
-        "XEQT": dt.date(2024, 11, 22),
+        "XYZ": dt.date(2023, 3, 6),
+        "VFV": dt.date(2023, 2, 24),
+        "XEQT": dt.date(2023, 2, 24),
     }
