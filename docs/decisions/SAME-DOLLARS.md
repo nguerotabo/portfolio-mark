@@ -16,7 +16,7 @@ A contribution path that holds fewer fund shares than the withdrawal needs sells
 
 ## Alternatives
 
-Counting a withdrawal as a negative deposit lost. All on day one would then un-buy fund at the first contribution's price, a date the money did not leave on. The plan withdrew that reading.
+Counting a withdrawal as a negative deposit lost. All on day one would then un-buy fund at the first contribution's price, a date the money did not leave on.
 
 Refusing every withdrawal lost. Ordinary histories have them, so the page would refuse most real files.
 

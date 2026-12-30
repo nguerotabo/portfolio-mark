@@ -1,4 +1,4 @@
-"""The invariant sentences from Checks in plan.md, as code.
+"""The invariant sentences from Checks in docs/DESIGN.md, as code.
 
 Each docstring is one of those sentences. The body checks that sentence and nothing past it.
 """

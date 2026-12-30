@@ -1,22 +1,22 @@
 ## What changed
 
 
-<!-- An agent may draft this. -->
+<!-- What the diff does, file by file. -->
 
 
 ## Why
 
 
-<!-- Yours. For a fix, your diagnosis: which rule broke, and where. -->
+<!-- For a fix, the diagnosis: which rule broke, and where. -->
 
 
 ## How I tested
 
 
-<!-- Yours. The fixtures and tests that prove it. -->
+<!-- The fixtures and tests that prove it. -->
 
 
 ## Risk
 
 
-<!-- Yours. What could break, and how to roll it back. -->
+<!-- What could break, and how to roll it back. -->

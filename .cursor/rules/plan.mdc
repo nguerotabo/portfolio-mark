@@ -1,6 +1,0 @@
----
-description: Portfolio Mark's agent rules live in AGENTS.md.
-alwaysApply: true
----
-
-Before answering or editing anything in this project, read `AGENTS.md` at the repo root and follow it. Every agent rule for Portfolio Mark lives there. This file only points to it, so the two can never disagree.

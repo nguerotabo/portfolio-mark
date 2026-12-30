@@ -1,6 +1,6 @@
 # Analytics
 
-Portfolio Mark reads a case: an activities file, a price file, a distributions file, and a `run.json` with a fund and an as-of date. It answers the bridge and the pick impacts. Replacement replay and an assistant are out of this version.
+Portfolio Mark reads a case: an activities file, a price file, a distributions file, and a `run.json` with a fund and an as-of date. It answers the bridge and the pick impacts.
 
 # Inputs
 
@@ -82,9 +82,9 @@ The trade date is `effective_date`. Ignore `settlement_date`. Ignore an executed
 
 Sort by `effective_date`, then `effective_time`. A row with no time sorts before the timed rows on its date. Rows with the same timestamp keep file order. Lots are not merged.
 
-Cash is always `net_cash_amount`. It is what moved, so it is never recomputed. On a trade, the share count is the size of the quantity. A sale whose quantity is printed as `-1` is stored and replayed as `1`. The cash column keeps its own sign. A buy's cash should equal minus the sum of shares times price and the commission, and a sale's cash should equal shares times price minus the commission. Quantities and prices both print to four decimals, so the tolerance is `0.00005 × price` plus `0.00005 × shares` plus half a cent. The tolerance and the gap are both in dollars, the CSV's unit, before `net_cash_amount` is multiplied by 100. The gap is the absolute difference between `net_cash_amount` and the expected cash. Half a cent in that sum is `$0.005`. Every trade in the real export falls inside that tolerance, and the worst gap is under half a cent. Outside the tolerance, the run refuses.
+Cash is always `net_cash_amount`. It is what moved, so it is never recomputed. On a trade, the share count is the size of the quantity. A sale whose quantity is printed as `-1` is stored and replayed as `1`. The cash column keeps its own sign. A buy's cash should equal minus the sum of shares times price and the commission, and a sale's cash should equal shares times price minus the commission. Quantities and prices both print to four decimals, so the tolerance is `0.00005 × price` plus `0.00005 × shares` plus half a cent. The tolerance and the gap are both in dollars, the CSV's unit, before `net_cash_amount` is multiplied by 100. The gap is the absolute difference between `net_cash_amount` and the expected cash. Half a cent in that sum is `$0.005`. Every trade in the export this tolerance was measured on falls inside it, and the worst gap is under half a cent. Outside the tolerance, the run refuses.
 
-When the file has deposits, your cash, the running sum of `net_cash_amount`, must be zero or more at the end of every day. Below zero means the file is missing an earlier deposit or transfer, and the run refuses. A withdrawal counts in that sum like any other row, so a withdrawal of money the file never deposited refuses here. The real export's whole file does this on one day. The slice in `exports/activities-slice.csv` stops before that day, and that slice is the real export's later run. This is a note about that one file. A run reads the case folder it was given.
+When the file has deposits, your cash, the running sum of `net_cash_amount`, must be zero or more at the end of every day. Below zero means the file is missing an earlier deposit or transfer, and the run refuses. A withdrawal counts in that sum like any other row, so a withdrawal of money the file never deposited refuses here.
 
 # Money
 

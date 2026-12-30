@@ -33,7 +33,7 @@ The **headline** is cash and sales plus stock selection: your choices versus buy
 
 Java 21 (Gradle, JUnit) computes the report. A Next.js page runs the Java program and displays its report; it does no arithmetic of its own. Python checks the same cases. GitHub Actions runs the tests and the comparison.
 
-The rules live in [spec/ANALYTICS.md](spec/ANALYTICS.md). Scope and workflow live in [plan.md](plan.md).
+The rules live in [spec/ANALYTICS.md](spec/ANALYTICS.md). Scope, architecture, and the checks are in [docs/DESIGN.md](docs/DESIGN.md). Each choice a reviewer could question has a record in [docs/decisions/](docs/decisions/), and what broke along the way is in [docs/mistakes.md](docs/mistakes.md).
 
 ## Run it locally
 
@@ -82,4 +82,4 @@ One page, on your machine, because it reads brokerage files. A file with several
 - a missing close
 - a file that is not UTF-8 text
 
-There is no database and no assistant.
+There is no database.
