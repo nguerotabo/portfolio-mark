@@ -36,7 +36,7 @@ One short postmortem per surprise: what happened, how it was caught, the root ca
 
 **What happened.** Any Java failure attached the last saved report. A file that made Java crash showed a different file's report under a banner saying Java could not run. The banner did say it was not the file just chosen, but the reason it gave was false, and the real problem, the file, was hidden.
 
-**How it was caught.** A project review, reading the fallback against `plan.md`: a saved report is only a fallback when Java cannot run.
+**How it was caught.** A project review, reading the fallback against the design: a saved report is only a fallback when Java cannot run.
 
 **Root cause.** A failure did not say whether Java had started. A missing jar and a crash on a bad file looked the same to `withFallback`.
 

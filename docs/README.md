@@ -1,1 +1,3 @@
-Decision records, postmortems, and the question bank.
+- [DESIGN.md](DESIGN.md): scope, architecture, and how the numbers are checked.
+- [decisions/](decisions/): one record per design choice: the context, the decision, the alternatives, and the cost.
+- [mistakes.md](mistakes.md): one short postmortem per surprise.

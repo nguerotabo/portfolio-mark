@@ -8,7 +8,7 @@ The hand fixtures check the cases I thought of, against answers I computed on pa
 
 Java is checked against a second engine, the Python verifier, on ledgers Hypothesis draws. A different model wrote the verifier from `spec/ANALYTICS.md` alone, and it never sees the Java code or a Java diff. Its money is `fractions.Fraction`, built from the CSV's text.
 
-The harness writes each ledger as a case folder, in the same format as a fixture, and runs both engines on it. Java reads a whole folder of cases in one JVM start. Every field of the two reports must be equal. Errors and warnings are compared by code and fields, never by wording. Every ledger is also checked against the invariant sentences in `plan.md`, such as: the pick impacts sum to stock selection, a stock that trades and pays exactly like the fund has zero impact, and a 2-for-1 split changes nothing.
+The harness writes each ledger as a case folder, in the same format as a fixture, and runs both engines on it. Java reads a whole folder of cases in one JVM start. Every field of the two reports must be equal. Errors and warnings are compared by code and fields, never by wording. Every ledger is also checked against the invariant sentences in [`docs/DESIGN.md`](../DESIGN.md#checks), such as: the pick impacts sum to stock selection, a stock that trades and pays exactly like the fund has zero impact, and a 2-for-1 split changes nothing.
 
 The draws are derandomized, so a run is the same run on every machine. CI draws 200 ledgers on every push and 2,000 on a pull request that touches a money-path file. A failure is shrunk to a small ledger. That ledger becomes a fixture, I compute its answer on paper, and the engine that is wrong gets fixed.
 
