@@ -20,7 +20,7 @@ One short postmortem per surprise: what happened, how it was caught, the root ca
 
 **Root cause.** `prices.csv` has no currency column, and the listing choice checked only that a close existed, never its currency. The engines cannot see the mismatch, because the files they read do not carry it.
 
-**What prevents it now.** A listing counts only when Yahoo Finance prices it in the activities file's currency. A fund with no such listing stops the download and names the listings it found. `SOURCES.md` and the page name each ticker's currency, and `test_fetch_prices.py` covers the skip and the stop. A US-listed holding in a CAD account now refuses with `missing-close` instead of being valued in US dollars.
+**What prevents it now.** A listing in the activities file's currency comes first, and the fund counts only such a listing. A fund with none stops the download and names the listings it found. A held stock whose only listing is in another currency keeps it, and its valuation close is converted with that day's rate, as [OTHER-CURRENCY.md](decisions/OTHER-CURRENCY.md) says. `SOURCES.md` and the page name each ticker's currency, and `test_fetch_prices.py` covers the skip, the stop, and the kept listing.
 
 ## CI never linted the two scripts
 
