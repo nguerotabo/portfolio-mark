@@ -1,6 +1,7 @@
 package mark.analytics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -23,6 +24,33 @@ final class PicksTest {
     assertTrue(replay.picks().size() >= 2, "needs two symbols, so dropping one changes the sum");
     assertEquals(stockSelection, sum(replay.picks()));
     assertNotEquals(stockSelection, sum(replay.picks().subList(1, replay.picks().size())));
+  }
+
+  @Test
+  void aHeldFundIsNeverValuedAtACloseInAnotherCurrency() {
+    LocalDate bought = LocalDate.parse("2026-03-02");
+    LocalDate friday = LocalDate.parse("2026-06-12");
+    LocalDate asOf = LocalDate.parse("2026-06-13");
+    Market.Book market =
+        new Market.Book(
+            List.of(
+                new Market.Close("FUND", bought, "10", "USD"),
+                new Market.Close("FUND", friday, "11", "USD")),
+            List.of(),
+            List.of(),
+            List.of(
+                new Market.Rate("USD", bought, "1.36"), new Market.Rate("USD", friday, "1.3725")),
+            "CAD",
+            List.of());
+    List<Activity> activities =
+        List.of(new Buy(2, bought, null, "FUND", "CAD", "10", "14.00", -14_000));
+
+    Picks.Refused refused =
+        assertInstanceOf(
+            Picks.Refused.class, Picks.calculatePicks(activities, market, "FUND", asOf));
+    assertEquals("missing-close", refused.error().code());
+    assertEquals("FUND", refused.error().fields().get("symbol"));
+    assertEquals("2026-06-13", refused.error().fields().get("date"));
   }
 
   private static long sum(List<Picks.Pick> picks) {

@@ -47,7 +47,7 @@ cd ../web && nvm use && npm ci && npm run dev
 Then open <http://localhost:3000>.
 
 - **No file?** Choose _Try the demo history_. It opens `demo/activities.csv`, a made-up account that holds four Canadian stocks. Pick XEQT, XIU, or VFV and an as-of date on or before 2026-11-27, and the page uses the closes committed in `demo/`, with no download. Any other fund, or a later date, downloads the way an upload does.
-- **Your own file.** Export your activities from Wealthsimple as a CSV and drop it on the page. It is copied into the system's temporary directory, never into the repository. To compare, the page runs `scripts/fetch-prices`. It sends Yahoo Finance ticker names and a date range, never the file, and saves raw closes and distributions into that temporary case, with their source and date. Pick a fund that trades in your account's currency.
+- **Your own file.** Export your activities from Wealthsimple as a CSV and drop it on the page. It is copied into the system's temporary directory, never into the repository. To compare, the page runs `scripts/fetch-prices`. It sends Yahoo Finance ticker names and a date range, never the file, and saves raw closes and distributions into that temporary case, with their source and date. Pick a fund that trades in your account's currency. A stock you hold that trades only in another currency, such as a New York stock in a Canadian-dollar account, is valued at its close times that day's market rate (`USDCAD=X`), which the download saves beside the closes.
 - **A fixture.** <http://localhost:3000/?case=walkthrough> shows a committed fixture with its own prices, and nothing is downloaded. Any folder name in `spec/fixtures/` works.
 - If Java cannot start (there is no jar, or no Java), the page shows the last report saved from a green run instead. It says which file, fund, and as-of date that report came from, and whether it is the file you just chose.
 
@@ -80,6 +80,7 @@ One page, on your machine, because it reads brokerage files. A file with several
 - cash that goes below zero
 - a withdrawal in a file with no deposits
 - a missing close
+- a missing exchange rate for a stock that trades in another currency
 - a file that is not UTF-8 text
 
 There is no database.

@@ -2,11 +2,13 @@ package mark.market;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.List;
 import mark.ledger.CsvReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -170,6 +172,91 @@ final class MarketTest {
         """);
     assertTrue(Market.read(folder).warnings().isEmpty());
     assertTrue(Market.read(fixture("buys-only")).warnings().isEmpty());
+  }
+
+  @Test
+  void aHeldStockInAnotherCurrencyUsesTheLastRateOnOrBeforeItsClose(@TempDir Path folder)
+      throws Exception {
+    Files.writeString(
+        folder.resolve("prices.csv"),
+        """
+        symbol,date,close,currency
+        FUND,2026-06-12,56,
+        USST,2026-06-12,11,USD
+        """);
+    Files.writeString(
+        folder.resolve("rates.csv"),
+        """
+        currency,date,rate
+        USD,2026-06-05,1.30
+        USD,2026-06-11,1.36
+        USD,2026-06-13,1.50
+        """);
+    Market.Book book = Market.read(folder).inCurrency("CAD");
+    LocalDate asOf = LocalDate.parse("2026-06-13");
+
+    Market.Found stock = assertInstanceOf(Market.Found.class, book.holding("USST", asOf));
+    assertEquals(LocalDate.parse("2026-06-12"), stock.closeDate());
+    assertEquals("11", stock.close());
+    assertEquals("USD", stock.currency());
+    assertEquals(new Market.Converted("1.36"), book.conversion(stock));
+
+    Market.Found fund = assertInstanceOf(Market.Found.class, book.valuation("FUND", asOf));
+    assertEquals(new Market.Converted("1"), book.conversion(fund));
+  }
+
+  @Test
+  void theFundNeverUsesACloseInAnotherCurrency() {
+    LocalDate day = LocalDate.parse("2026-06-12");
+    Market.Book book =
+        new Market.Book(
+            List.of(new Market.Close("FUND", day, "40", "USD")),
+            List.of(),
+            List.of(),
+            List.of(new Market.Rate("USD", day, "1.36")),
+            "CAD",
+            List.of());
+    assertInstanceOf(Market.Missing.class, book.tradeClose("FUND", day, day));
+    assertInstanceOf(Market.Missing.class, book.valuation("FUND", day));
+    assertInstanceOf(Market.Found.class, book.holding("FUND", day));
+  }
+
+  @Test
+  void aRateOnTheSeventhDayBeforeTheCloseCountsAndTheEighthIsMissing() {
+    LocalDate close = LocalDate.parse("2026-06-12");
+    Market.Found found = new Market.Found("USST", close, close, "11", "USD");
+
+    assertEquals(
+        new Market.Converted("1.30"),
+        withRates(new Market.Rate("USD", LocalDate.parse("2026-06-05"), "1.30")).conversion(found));
+
+    Market.MissingRate missing =
+        assertInstanceOf(
+            Market.MissingRate.class,
+            withRates(
+                    new Market.Rate("USD", LocalDate.parse("2026-06-04"), "1.30"),
+                    new Market.Rate("EUR", close, "1.50"))
+                .conversion(found));
+    CsvReader.Error error = missing.error();
+    assertEquals("missing-rate", error.code());
+    assertEquals("USD", error.fields().get("currency"));
+    assertEquals("2026-06-12", error.fields().get("date"));
+  }
+
+  @Test
+  void aSymbolWithClosesInTwoCurrenciesIsRejected(@TempDir Path folder) throws Exception {
+    Files.writeString(
+        folder.resolve("prices.csv"),
+        """
+        symbol,date,close,currency
+        USST,2026-06-11,10.90,USD
+        USST,2026-06-12,15,CAD
+        """);
+    assertThrows(IllegalArgumentException.class, () -> Market.read(folder));
+  }
+
+  private static Market.Book withRates(Market.Rate... rates) {
+    return new Market.Book(List.of(), List.of(), List.of(), List.of(rates), "CAD", List.of());
   }
 
   private static String closeOn(Market.Book book, String symbol, String tradeDate, String asOf) {

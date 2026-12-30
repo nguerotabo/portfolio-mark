@@ -16,11 +16,13 @@ The file is UTF-8 text, as the export writes it. A line ends at a line feed, a c
 
 Header names are matched after trimming spaces, and a byte-order mark before the header is ignored. A blank line, a line whose cells are all empty, and a line whose first cell starts with `As of`, the export's closing timestamp line, are skipped. Skipped lines still count, so a row's source row is its line in the file.
 
-`prices.csv` is `symbol,date,close`, with raw closes: the price the symbol traded at that day, adjusted for nothing. An adjusted close already folds in distributions, and the fund paths add distributions separately. A split-adjusted close is on a later day's share basis, and your share counts are on the trade day's. So the file holds raw closes.
+`prices.csv` is `symbol,date,close`, with raw closes: the price the symbol traded at that day, adjusted for nothing. An adjusted close already folds in distributions, and the fund paths add distributions separately. A split-adjusted close is on a later day's share basis, and your share counts are on the trade day's. So the file holds raw closes. It may also have a `currency` column, the currency each close is in. Without that column, or where the cell is blank, a close is in the activities' currency. One symbol's rows all hold the same currency cell.
 
 `distributions.csv` is `symbol,ex_date,amount_per_share`, for the comparison funds, per share held on the ex-date. The file is present when a fund pays one.
 
 `splits.csv` is `symbol,date,new_shares,old_shares`. On `date`, every `old_shares` shares of `symbol` became `new_shares` shares, so `2,1` is a 2-for-1 split and `1,10` is a 1-for-10 consolidation. Both counts are whole numbers above zero. Closes dated on or after `date` are on the new basis. The file is present when a symbol split.
+
+`rates.csv` is `currency,date,rate`. On `date`, one unit of `currency` was worth `rate` in the activities' currency, so `USD,2026-06-12,1.3725` turns one US dollar into $1.3725 when the activities are in Canadian dollars. The file is present when a close is in another currency (see Other currencies).
 
 `run.json` holds `asOf` and `fund`.
 
@@ -28,7 +30,7 @@ One account and one currency per run. The account is chosen before any row is re
 
 # Case
 
-A case is a folder: `activities.csv`, `prices.csv`, `distributions.csv` when a fund pays one, and `run.json`, which holds the comparison fund and the as-of date, for example `{"asOf": "2021-12-01", "fund": "FUND"}`. A fixture is a case plus `expected.json`. Java, Python, compare, the generator, and the page all use this one format. Without `run.json`, a case only reads: the report holds `activities` and `warnings`, or a reader refusal. The page uses that to show the transaction table before a fund is chosen. If a fund pays nothing, `distributions.csv` is not present in the folder, and if no symbol split, `splits.csv` is not present. A case may also hold `account.json`, which names the one account to read, for example `{"account": "DEMO"}`. The page writes it when a person picks an account from an `account` refusal.
+A case is a folder: `activities.csv`, `prices.csv`, `distributions.csv` when a fund pays one, and `run.json`, which holds the comparison fund and the as-of date, for example `{"asOf": "2021-12-01", "fund": "FUND"}`. A fixture is a case plus `expected.json`. Java, Python, compare, the generator, and the page all use this one format. Without `run.json`, a case only reads: the report holds `activities` and `warnings`, or a reader refusal. The page uses that to show the transaction table before a fund is chosen. If a fund pays nothing, `distributions.csv` is not present in the folder, if no symbol split, `splits.csv` is not present, and if every close is in the activities' currency, `rates.csv` is not present. A case may also hold `account.json`, which names the one account to read, for example `{"account": "DEMO"}`. The page writes it when a person picks an account from an `account` refusal.
 
 The as-of date is never earlier than the last activity. The fund is a symbol the person picks. There is no default fund.
 
@@ -102,7 +104,7 @@ Valuation uses the close on the as-of date, or the last close in the 7 days befo
 
 A close the replay needs that is not within those 7 days counts as missing. A missing close refuses the run and names the symbol and the date it was needed for. No close is invented, and no close further away is used.
 
-Each downloaded price file is saved once, with a `SOURCES.md` beside it that says where it came from and when. A price site that adjusts its closes and distributions for splits has them un-adjusted before they are written, using every split it knows, including splits after the as-of date, and the splits inside the dates are written to `splits.csv`.
+Each downloaded price file is saved once, with a `SOURCES.md` beside it that says where it came from and when. A price site that adjusts its closes and distributions for splits has them un-adjusted before they are written, using every split it knows, including splits after the as-of date, and the splits inside the dates are written to `splits.csv`. A close in another currency is written with its currency, and the rates that convert it are written to `rates.csv`, from the same source.
 
 A close more than 20% away from the same symbol's previous close prints a warning, when that previous close is at most 7 days earlier. A split between the two closes is taken out first: the previous close is multiplied by `old_shares / new_shares` for each split of that symbol dated after the previous close and on or before the current one. Hand-made fixture prices are often months apart, and the 7-day limit keeps them quiet. A warning does not stop the run.
 
@@ -117,6 +119,16 @@ A split changes a share count without a trade, so the replay puts every share an
 Everything else in the replay is unchanged. A share count times its close is the same dollars on either basis, a sale fraction is the same fraction, and a distribution is paid on the same dollars, so a split moves no value on any path. A split dated after the as-of date is in no factor, so it changes nothing.
 
 The split rows of one symbol on one date are one split: the new count is the sum of their positive quantities, and the old count is minus the sum of their negative quantities. Each such split must match a split in `splits.csv` of the same symbol, dated at most 7 days before or after the rows' date, where the old count times `new_shares / old_shares` is within one share of the new count. The export rounds a consolidation's new count to whole shares, so one share is the tolerance. A split that matches none, or whose new or old count is zero, refuses with `unmatched-split`, naming the symbol, the rows' date, and the first of those rows in sort order. A split in `splits.csv` with no split rows needs none: the export writes nothing when the account held no shares that day.
+
+# Other currencies
+
+A Canadian-dollar account can hold a stock that trades only in US dollars. The broker converts the cash, so every row of the activities is in the account's currency, but the stock's closes are not. Such a close is converted into the activities' currency before it is used.
+
+A close is in another currency when its currency cell is not blank and differs from the activities' currency. A stock you hold whose valuation close is in another currency is valued at that close times that currency's rate on the close's own date, or the last rate in the 7 days before it. A rate dated after the close is never used. The close is first put on the as-of date's share basis, as Splits says. The product stays exact and goes into the lot's single rounding. With no rate within those 7 days, the run refuses with `missing-rate`, naming the currency and the close's date.
+
+Nothing else is converted. A purchase, a sale, and a dividend are already in the activities' currency, because their cash is what moved. The valuation close is the only price of a stock the replay uses. The price-jump warning compares one symbol's closes with each other, in their own currency.
+
+The comparison fund is priced only in the activities' currency. A fund close in another currency is not used, so a fund with no close in the activities' currency within the 7 days is a missing close. Converting the fund would put a rate into every contribution, sale, withdrawal, and distribution of every fund path.
 
 # Paths
 
@@ -214,7 +226,7 @@ Self-holding check. $1,000 of the comparison fund, filled at the $50 close, is 2
 
 # Refusals
 
-A refusal stops the whole run and returns one error: a code, the fields its row names, and a message for people. There is no partial report. Each code is its fixture's name without `refuse-`, for example `missing-close`. When two rules fail, the run returns the first one in this order, and then stops. First, the file's text: the first line that is not UTF-8, in file order. Then the header's columns. Then the account, before any row is read. Then each row is read on its own, in file order: its type and whether a cash-only type names a symbol, then its cells, then a dividend's symbol, then a trade's cash. Then the rows are walked in sort order: at each new date, the previous day's cash below zero; then, on each row, a withdrawal in a file with no deposits and a second currency; after the last row, that day's cash below zero. Then the as-of date. Then the split rows, in sort order of their first rows. Then the replay. So a row the reader does not know refuses with `type` even when its currency is blank.
+A refusal stops the whole run and returns one error: a code, the fields its row names, and a message for people. There is no partial report. Each code is its fixture's name without `refuse-`, for example `missing-close`. When two rules fail, the run returns the first one in this order, and then stops. First, the file's text: the first line that is not UTF-8, in file order. Then the header's columns. Then the account, before any row is read. Then each row is read on its own, in file order: its type and whether a cash-only type names a symbol, then its cells, then a dividend's symbol, then a trade's cash. Then the rows are walked in sort order: at each new date, the previous day's cash below zero; then, on each row, a withdrawal in a file with no deposits and a second currency; after the last row, that day's cash below zero. Then the as-of date. Then the split rows, in sort order of their first rows. Then the replay. On a purchase, the stock's valuation close comes first, then its rate, then the fund's closes. So a row the reader does not know refuses with `type` even when its currency is blank.
 
 | Refusal | Code | The error names |
 | --- | --- | --- |
@@ -232,6 +244,7 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 | Split rows that match no split in `splits.csv` | `unmatched-split` | The symbol, the rows' date, and the first row |
 | A sale larger than the shares held | `oversell` | The symbol and the date |
 | A missing close | `missing-close` | The symbol and the date it was needed for |
+| A missing rate for a close in another currency | `missing-rate` | The currency and the close's date |
 
 `fields` is an object. Its keys for each code:
 
@@ -251,6 +264,7 @@ A refusal stops the whole run and returns one error: a code, the fields its row 
 | `unmatched-split` | `symbol`, `date`, `row` |
 | `oversell` | `symbol`, `date` |
 | `missing-close` | `symbol`, `date` |
+| `missing-rate` | `currency`, `date` |
 | `price-jump` | `symbol`, `date`, `previousDate` |
 | `withdrawal-shortfall` | `date`, `path` |
 

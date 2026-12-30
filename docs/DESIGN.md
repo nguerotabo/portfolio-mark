@@ -48,7 +48,7 @@ Java produces every number. Python is a second engine written from the spec. The
 
 A Next.js route runs the jar with `execFile` and reads the JSON from stdout. Java is not an HTTP server.
 
-A **case** is a folder: `activities.csv`, `prices.csv`, `distributions.csv` when a fund pays one, `splits.csv` when a symbol split, `account.json` when a file holds several accounts and one was picked, and `run.json`, which holds the comparison fund and the as-of date, for example `{"asOf": "2021-12-01", "fund": "FUND"}`. A **fixture** is a case plus `expected.json`. Java, Python, compare, the generator, and the page all use this one format. Without `run.json`, a case only reads: the report holds `activities` and `warnings`, or a reader refusal. The page uses that to show the transaction table before a fund is chosen.
+A **case** is a folder: `activities.csv`, `prices.csv`, `distributions.csv` when a fund pays one, `splits.csv` when a symbol split, `rates.csv` when a held stock's closes are in another currency, `account.json` when a file holds several accounts and one was picked, and `run.json`, which holds the comparison fund and the as-of date, for example `{"asOf": "2021-12-01", "fund": "FUND"}`. A **fixture** is a case plus `expected.json`. Java, Python, compare, the generator, and the page all use this one format. Without `run.json`, a case only reads: the report holds `activities` and `warnings`, or a reader refusal. The page uses that to show the transaction table before a fund is chosen.
 
 ```text
                          case folder
@@ -73,7 +73,7 @@ The as-of date is never earlier than the last activity. The fund is a symbol the
 | `spec/fixtures/<case>/` | One case plus `expected.json`, computed by hand |
 | `spec/fixtures/pending.txt` | Fixture fields the runner skips while their part is unbuilt. Empty |
 | `java/src/main/java/mark/ledger/` | `Activity`, a sealed interface with one record per type, and the CSV reader |
-| `java/src/main/java/mark/market/` | Closes, distributions, and splits, with the lookup rules |
+| `java/src/main/java/mark/market/` | Closes, distributions, splits, and rates, with the lookup rules |
 | `java/src/main/java/mark/analytics/` | The four paths, the steps, the picks, and exact arithmetic |
 | `java/src/main/java/mark/Main.java` | One case folder in, its report as JSON on stdout. Given a folder of case folders, one report per line |
 | `java/src/test/java/mark/` | One test that runs every fixture folder, and unit tests |
@@ -96,7 +96,8 @@ Java, Python, compare, the fixtures, and CI never call the network. They read th
 An upload is the one place prices are downloaded. Once a fund and an as-of date are chosen, the page runs `scripts/fetch-prices` for every symbol in the activities file and for that fund, from the first activity through the as-of date. It sends ticker names and dates, never the file.
 
 - A symbol that contains a dot is the Yahoo Finance ticker. Otherwise it tries `SYMBOL.TO`, then the bare symbol, and keeps the first listing that has a close on the date that symbol is first priced, or within 7 days after it.
-- A listing priced in a currency other than the account's is skipped, so a close is never compared with cash in another currency. A fund with no listing in the account's currency stops the download and names the listings it found.
+- A listing in the account's currency comes first, so a stock listed in Toronto and New York is priced where the account trades it. A stock you hold whose only listing is in another currency keeps that listing: its closes are written with their currency, and that currency's daily rate into the account's currency, such as `USDCAD=X`, goes into `rates.csv`. Java converts the valuation close, so a close is never compared with cash in another currency. [A stock that trades in another currency](decisions/OTHER-CURRENCY.md) explains the rule.
+- The comparison fund keeps only a listing in the account's currency. A fund with none stops the download and names the listings it found.
 - Closes are raw: not adjusted for distributions. Yahoo Finance adjusts for splits, so the download multiplies them back, and writes the splits inside the dates to `splits.csv`.
 - No close is invented. A symbol that cannot be priced gets no closes, and Java refuses with `missing-close` if it needs one.
 
@@ -130,7 +131,7 @@ Both engines' reports are checked against these invariants on every generated le
 - With a fund whose close never changes and that pays nothing, a withdrawal that no contribution path is short on moves no step.
 - Splitting one symbol 2-for-1 partway through, with its later quantities doubled and its later prices, closes, and distributions halved, changes no path, step, pick, or warning, exactly.
 
-Hypothesis draws a ledger: one to five symbols, sometimes including the comparison fund itself; deposits, some written as e-Transfers, other routes, or cashback; withdrawals; buys, sales no larger than the shares held, dividends, interest, and fees; sometimes an extra column, a byte-order mark, and the closing line; and a fund with distributions, with a close on every date the ledger needs. When the ledger has deposits, purchases and withdrawals never take cash below zero. A ledger without deposits has no withdrawal. Some share counts and prices are chosen so that a lot's value lands exactly on a half cent, because random values almost never do. The harness writes each ledger as a case, runs both engines, compares every field, and checks every invariant. On a failure, Hypothesis shrinks the ledger. That small ledger is saved as a fixture, its answer is computed on paper, the engine that is wrong is fixed, and the failure gets an entry in `docs/mistakes.md`.
+Hypothesis draws a ledger: one to five symbols, sometimes including the comparison fund itself; deposits, some written as e-Transfers, other routes, or cashback; withdrawals; buys, sales no larger than the shares held, dividends, interest, and fees; sometimes an extra column, a byte-order mark, and the closing line; sometimes one held stock priced in US dollars, with a daily rate; and a fund with distributions, with a close on every date the ledger needs. When the ledger has deposits, purchases and withdrawals never take cash below zero. A ledger without deposits has no withdrawal. Some share counts and prices are chosen so that a lot's value lands exactly on a half cent, because random values almost never do. The harness writes each ledger as a case, runs both engines, compares every field, and checks every invariant. On a failure, Hypothesis shrinks the ledger. That small ledger is saved as a fixture, its answer is computed on paper, the engine that is wrong is fixed, and the failure gets an entry in `docs/mistakes.md`.
 
 A real export can run through both engines with `scripts/compare`. It has no expected file, so agreement is the check. Real exports are never committed and never run in CI.
 
@@ -161,5 +162,6 @@ Every change lands through a pull request with What changed, Why, How I tested, 
 - [Exact fractions instead of `BigDecimal`](decisions/EXACT-FRACTIONS.md)
 - [Compare the engines on generated ledgers](decisions/GENERATED-LEDGERS.md)
 - [The same dollars out of every path](decisions/SAME-DOLLARS.md)
+- [A stock that trades in another currency](decisions/OTHER-CURRENCY.md)
 
 What broke along the way, and what now prevents it, is in [mistakes.md](mistakes.md).

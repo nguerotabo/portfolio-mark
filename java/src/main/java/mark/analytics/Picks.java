@@ -25,7 +25,7 @@ import mark.market.Market;
  *
  * <p>Proves buys-only, half-cent, refuse-missing-close, walkthrough, refuse-oversell,
  * dividend-quantity, interest-and-tax, dividend-then-buy, dividend-and-distribution, self-holding,
- * withdrawal, withdrawal-weekend, and withdrawal-shortfall.
+ * withdrawal, withdrawal-weekend, withdrawal-shortfall, usd-stock, and refuse-missing-rate.
  */
 public final class Picks {
 
@@ -132,8 +132,16 @@ public final class Picks {
           Rational shares =
               Splits.shares(market, buy.symbol(), buy.date(), buy.quantity(), asOfDate);
 
-          Market.Lookup stockClose = market.valuation(buy.symbol(), asOfDate);
+          // The comparison fund is priced only in the activities' currency, even when you hold it.
+          Market.Lookup stockClose =
+              buy.symbol().equals(fund)
+                  ? market.valuation(buy.symbol(), asOfDate)
+                  : market.holding(buy.symbol(), asOfDate);
           if (stockClose instanceof Market.Missing missing) {
+            return new Refused(missing.error(), buy.sourceRow());
+          }
+          Market.Conversion rate = market.conversion((Market.Found) stockClose);
+          if (rate instanceof Market.MissingRate missing) {
             return new Refused(missing.error(), buy.sourceRow());
           }
           Market.Lookup fundTrade = market.tradeClose(fund, buy.date(), asOfDate);
@@ -153,7 +161,8 @@ public final class Picks {
               .add(
                   new OpenLot(
                       shares,
-                      close(stockClose, market, asOfDate),
+                      close(stockClose, market, asOfDate)
+                          .multiply(Rational.parse(((Market.Converted) rate).rate())),
                       fundShares,
                       close(fundClose, market, asOfDate),
                       fundFilled));
